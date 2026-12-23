@@ -46,11 +46,12 @@ static class Music
                 using (var s = new StreamReader(typeof(Music).Assembly.GetManifestResourceStream("bridge.js"), Encoding.UTF8))
                     bridge = s.ReadToEnd();
             // The page may still hold the bridge from another version of ytm.
-            var version = "'" + bridge.GetHashCode() + (Lang.Es ? "es" : "en") + "'";
+            bool es = Lang.Es;
+            var version = "'" + bridge.GetHashCode() + (es ? "es" : "en") + "'";
             var js = "window.__ytm && __ytm.version === " + version + " ? __ytm." + f + "(" + string.Join(",", args.Select(Json.ToJson)) + ") : '__missing__'";
             var r = cdp.Eval(js, 20000);
             if (!Equals(r, "__missing__")) return r;
-            cdp.Eval("window.__ytm_es = " + (Lang.Es ? "true" : "false") + "; " + bridge + "; __ytm.version = " + version + "; true", 5000);
+            cdp.Eval("window.__ytm_es = " + (es ? "true" : "false") + "; " + bridge + "; __ytm.version = " + version + "; true", 5000);
             try { cdp.Eval("__ytm.volume(" + int.Parse(File.ReadAllText(VolumeFile)) + ")", 5000); } catch { } // no saved volume yet
             return cdp.Eval(js, 20000);
         }
@@ -93,7 +94,7 @@ static class Program
     static double volumeShown = -1;
     static readonly BlockingCollection<Action> jobs = new BlockingCollection<Action>();
 
-    static readonly string[] HelpLines = Lang.Es ? new[] {
+    static string[] HelpLines { get { return Lang.Es ? new[] {
         "/        buscar canciones", "p        mis playlists", "g        canciones que me gustan", "c        cola de reproduccion",
         "enter    reproducir / abrir", "a        poner despues de la actual", "esc      volver", "",
         "espacio  pausa", "n  b     siguiente / anterior", "\u2190  \u2192     retroceder / adelantar 10 s", "+  -     volumen",
@@ -103,7 +104,7 @@ static class Program
         "enter    play / open", "a        play after the current song", "esc      back", "",
         "space    pause", "n  b     next / previous", "\u2190  \u2192     back / forward 10 s", "+  -     volume",
         "l        like", "s        shuffle the queue", "r        repeat", "",
-        "m        floating card", "i        sign in", "d        close the interface, keep the music playing", "q        quit and stop the music" };
+        "m        floating card", "i        sign in", "d        close the interface, keep the music playing", "q        quit and stop the music" }; } }
 
     [STAThread]
     static int Main(string[] args)
@@ -122,11 +123,15 @@ static class Program
                 case "pause": case "pausa": return Control("togglePause");
                 case "next": case "siguiente": return Control("next");
                 case "previous": case "anterior": return Control("previous");
+                case "language": case "idioma": Console.WriteLine(Lang.T("Language: ", "Idioma: ") + Lang.Choice + "\nytm language auto | en | es"); return 0;
+                case "language auto": case "language en": case "language es": case "idioma auto": case "idioma en": case "idioma es":
+                    Lang.Choose(text.Substring(text.LastIndexOf(' ') + 1).ToLowerInvariant());
+                    Console.WriteLine(Lang.T("Language: ", "Idioma: ") + Lang.Choice); return 0;
                 case "help": case "ayuda": case "-h": case "--help": case "/?":
                     Console.WriteLine(Lang.Es ? "ytm                      abrir la interfaz\nytm <cancion o artista>  buscar y reproducir\n" +
-                        "ytm mini                 ventana flotante para usar mientras juegas\nytm login                iniciar sesion\nytm pausa | siguiente | anterior | parar\n\nDentro de la interfaz:" :
+                        "ytm mini                 ventana flotante para usar mientras juegas\nytm login                iniciar sesion\nytm pausa | siguiente | anterior | parar\nytm idioma auto | en | es\n\nDentro de la interfaz:" :
                         "ytm                      open the interface\nytm <song or artist>     search and play\n" +
-                        "ytm mini                 floating card to use while you play games\nytm login                sign in\nytm pause | next | previous | stop\n\nInside the interface:");
+                        "ytm mini                 floating card to use while you play games\nytm login                sign in\nytm pause | next | previous | stop\nytm language auto | en | es\n\nInside the interface:");
                     foreach (var l in HelpLines) Console.WriteLine("  " + l);
                     return 0;
             }
@@ -208,6 +213,7 @@ static class Program
         while (true)
         {
             Thread.Sleep(500);
+            Lang.Reload();
             bool waiting; lock (gate) waiting = state == null || busy;
             if (waiting) continue;
             try
@@ -406,7 +412,7 @@ static class Program
             double t = Json.Num(e, "t"), d = Json.Num(e, "d");
             bool playing = Json.Bool(e, "playing");
             if (playing) t = Math.Min(d, t + sinceState.Elapsed.TotalSeconds);
-            if (id == "") { l.Add(Muted + "   Nada sonando" + ResetCode); l.Add(""); }
+            if (id == "") { l.Add(Muted + "   " + Lang.T("Nothing playing", "Nada sonando") + ResetCode); l.Add(""); }
             else
             {
                 var what = Json.Bool(e, "ad") ? Lang.T("Ad", "Anuncio") : Json.Str(e, "title") + "  \u00b7  " + Json.Str(e, "artist");

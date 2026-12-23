@@ -38,7 +38,7 @@ It plays through the official YouTube Music web player in your own browser, sign
 - One-line commands for scripts: `ytm pause`, `ytm next`, `ytm daft punk`
 - Close the interface and keep the music playing
 
-The interface is in English, or in Spanish if your Windows is in Spanish.
+The interface is in English or Spanish. It follows the language of your Windows, and you can change it in **Settings → General → Language** or with `ytm language en`.
 
 ## Screenshots
 
@@ -82,6 +82,7 @@ Signing in is optional. Without an account you can still search and play, but no
 | `ytm mini` | Open the floating island |
 | `ytm login` | Sign in |
 | `ytm pause` / `next` / `previous` | Control playback |
+| `ytm language auto` / `en` / `es` | Change the interface language |
 | `ytm stop` | Stop the music and close the player |
 | `ytm help` | List every command and key |
 
@@ -105,7 +106,7 @@ These work from any window while the island is open. Change them in **Settings �
 
 | Variable | Purpose |
 | --- | --- |
-| `YTM_LANG` | `en` or `es`, to override the interface language |
+| `YTM_LANG` | `en` or `es`, to override the language chosen in the settings |
 | `YTM_DIR` | Folder for settings and the browser profile (default `~\.ytm`) |
 
 ## How it works

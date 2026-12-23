@@ -99,8 +99,7 @@ class Cdp : IDisposable
 static class BrowserHost
 {
     public const string HomeUrl = "https://music.youtube.com/";
-    // Outside AppData, so it is the same profile no matter where it is launched from.
-    public static readonly string Folder = Environment.GetEnvironmentVariable("YTM_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ytm");
+    public static readonly string Folder = DataFolder.Location;
     static readonly string ProfileFolder = DataPath(Folder, "profile-" + BaseName(Exe()), "perfil-" + BaseName(Exe())); // one profile per browser
     static readonly string PortFile = Path.Combine(ProfileFolder, "DevToolsActivePort");
 

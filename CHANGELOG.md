@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 - 2026-12-22
+
+- Language setting: automatic, English or Spanish. It applies at once to the island and the terminal, also with `ytm language auto | en | es`
+- Fixed a terminal message that was always in Spanish
+
 ## 1.0.0 - 2026-12-22
 
 First public release.

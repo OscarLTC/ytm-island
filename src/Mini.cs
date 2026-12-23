@@ -46,7 +46,7 @@ class Mini : Form
     static Color Backdrop = Color.FromArgb(15, 15, 17), TargetBackdrop = Backdrop, Foreground = Color.FromArgb(245, 245, 247), Muted, Faint, FieldColor, ChipColor;
     static readonly Color Brand = Color.FromArgb(255, 70, 85);
 
-    static readonly string[] ThemeNames = { Lang.T("Dark", "Oscuro"), Lang.T("Black", "Negro"), Lang.T("Midnight", "Medianoche"), Lang.T("Wine", "Vino"), Lang.T("Light", "Claro"), Lang.T("Album art", "Car\u00e1tula") };
+    static string[] ThemeNames { get { return new[] { Lang.T("Dark", "Oscuro"), Lang.T("Black", "Negro"), Lang.T("Midnight", "Medianoche"), Lang.T("Wine", "Vino"), Lang.T("Light", "Claro"), Lang.T("Album art", "Car\u00e1tula") }; } }
     static readonly Color[] ThemeBackdrops = { Color.FromArgb(15, 15, 17), Color.Black, Color.FromArgb(13, 19, 36), Color.FromArgb(34, 13, 22), Color.FromArgb(246, 246, 248), Color.FromArgb(15, 15, 17) };
     const int LightTheme = 4, CoverTheme = 5;
     static readonly Color[] Accents = { Color.Empty, Brand, Color.FromArgb(255, 150, 64), Color.FromArgb(250, 205, 80), Color.FromArgb(80, 212, 140), Color.FromArgb(86, 182, 255), Color.FromArgb(172, 136, 255), Color.FromArgb(255, 124, 190) }; // the first one: follow the album art
@@ -57,7 +57,7 @@ class Mini : Form
     const int PreviousTrack = 0, Play = 1, NextTrack = 2, MuteButton = 3, Magnifier = 4, Pin = 5;
     // Global shortcuts. Each index is its hotkey id minus 1. No letters that use AltGr (Ctrl+Alt) on a Spanish keyboard, such as Q or E.
     const int ModAlt = 1, ModCtrl = 2, ModShift = 4, CtrlAlt = ModAlt | ModCtrl;
-    static readonly string[] ShortcutNames = { Lang.T("Play / pause", "Pausa / reproducir"), Lang.T("Next", "Siguiente"), Lang.T("Previous", "Anterior"), Lang.T("Volume up", "Subir volumen"), Lang.T("Volume down", "Bajar volumen"), Lang.T("Hide the card", "Ocultar la tarjeta"), Lang.T("Keep it open", "Dejarla abierta"), Lang.T("Click-through", "Dejar pasar los clics"), Lang.T("Search", "Buscar"), Lang.T("Like", "Me gusta") };
+    static string[] ShortcutNames { get { return new[] { Lang.T("Play / pause", "Pausa / reproducir"), Lang.T("Next", "Siguiente"), Lang.T("Previous", "Anterior"), Lang.T("Volume up", "Subir volumen"), Lang.T("Volume down", "Bajar volumen"), Lang.T("Hide the card", "Ocultar la tarjeta"), Lang.T("Keep it open", "Dejarla abierta"), Lang.T("Click-through", "Dejar pasar los clics"), Lang.T("Search", "Buscar"), Lang.T("Like", "Me gusta") }; } }
     static readonly int[] ShortcutOrder = { 0, 1, 2, 3, 4, 9, 8, 6, 5, 7 };
     static readonly Keys[] DefaultKeys = { Keys.P, Keys.Right, Keys.Left, Keys.Up, Keys.Down, Keys.H, Keys.F, Keys.T, Keys.B, Keys.None };
     readonly int[] shortcutMods = new int[10], shortcutKeys = new int[10];
@@ -94,8 +94,8 @@ class Mini : Form
     // Settings
     bool pinned, topmost = true, clickThrough;
     int opacity = 100, sizePercent = 100, edgeDistance = 8, position = 1; // position: column, + 3 when at the bottom
-    static readonly string[] PlaceNames = { Lang.T("Top left", "Arriba, izquierda"), Lang.T("Top center", "Arriba, centro"), Lang.T("Top right", "Arriba, derecha"), Lang.T("Bottom left", "Abajo, izquierda"), Lang.T("Bottom center", "Abajo, centro"), Lang.T("Bottom right", "Abajo, derecha") };
-    static readonly string[] SettingNames = { Lang.T("Size", "Tama\u00f1o"), Lang.T("Edge distance", "Distancia al borde"), Lang.T("Opacity", "Opacidad") };
+    static string[] PlaceNames { get { return new[] { Lang.T("Top left", "Arriba, izquierda"), Lang.T("Top center", "Arriba, centro"), Lang.T("Top right", "Arriba, derecha"), Lang.T("Bottom left", "Abajo, izquierda"), Lang.T("Bottom center", "Abajo, centro"), Lang.T("Bottom right", "Abajo, derecha") }; } }
+    static string[] SettingNames { get { return new[] { Lang.T("Size", "Tama\u00f1o"), Lang.T("Edge distance", "Distancia al borde"), Lang.T("Opacity", "Opacidad") }; } }
     static readonly int[] Minimum = { 80, 0, 30 }, Maximum = { 160, 60, 100 }, StepSize = { 5, 2, 5 };
     bool showSettings;                       // the panel shows the settings instead of the lists
     int dragging = -1, dragValue, hoveredSetting = -1;
@@ -116,7 +116,7 @@ class Mini : Form
     readonly AutoResetEvent wake = new AutoResetEvent(false);
 
     // Panel
-    static readonly string[] TabNames = { Lang.T("For you", "Para ti"), "Playlists", Lang.T("Queue", "Cola"), Lang.T("Lyrics", "Letra") };
+    static string[] TabNames { get { return new[] { Lang.T("For you", "Para ti"), "Playlists", Lang.T("Queue", "Cola"), Lang.T("Lyrics", "Letra") }; } }
     const int ForYouTab = 0, PlaylistsTab = 1, QueueTab = 2, LyricsTab = 3;
     readonly Rectangle[] tabAreas = new Rectangle[4];
     Spring markX, markW;              // background of the active tab, which slides
@@ -138,6 +138,8 @@ class Mini : Form
     Rectangle[] buttons;
     readonly Rectangle[] settingBars = new Rectangle[3], modeAreas = new Rectangle[3];
     Rectangle lyricsSwitch, startupSwitch;
+    readonly Rectangle[] languageAreas = new Rectangle[3];
+    readonly List<Tuple<ToolStripMenuItem, string, string>> menuTexts = new List<Tuple<ToolStripMenuItem, string, string>>(); // item, English, Spanish
 
     // Lyrics
     volatile LyricsData lyrics;
@@ -154,7 +156,7 @@ class Mini : Form
     readonly Graphics measurer = Graphics.FromHwnd(IntPtr.Zero);
 
     // Game mode: 0 off, 1 subtle, 2 hidden
-    static readonly string[] ModeNames = { Lang.T("Off", "No"), Lang.T("Subtle", "Discreta"), Lang.T("Hidden", "Oculta") };
+    static string[] ModeNames { get { return new[] { Lang.T("Off", "No"), Lang.T("Subtle", "Discreta"), Lang.T("Hidden", "Oculta") }; } }
     int gameMode = 1;
     bool inGame, pinnedInGame, ghost;
     long gameCheckedAt, songChangedAt = -10000;
@@ -205,25 +207,25 @@ class Mini : Form
 
 
         menu.Renderer = new FlatRenderer(); menu.Font = MakeFont("Segoe UI", 12.5f);
-        mLike = AddOption(Lang.T("Like", "Me gusta"), Icons.Heart, ToggleLike);
-        var mShuffle = AddOption(Lang.T("Shuffle the queue", "Mezclar la cola"), Icons.Shuffle, () => SendCommand("shuffle"));
-        mRepeat = AddOption(Lang.T("Repeat", "Repetir"), Icons.Repeat, () => SendCommand("toggleRepeat"));
-        AddOption(Lang.T("Start song radio", "Radio de esta canci\u00f3n"), Icons.Radio, Radio);
-        AddOption(Lang.T("Add to playlist", "Agregar a playlist"), Icons.Plus, OpenTargets);
-        AddOption(Lang.T("Open the console", "Abrir la consola"), Icons.Terminal, () => Process.Start(new ProcessStartInfo(Terminal) { UseShellExecute = true }));
+        mLike = AddOption("Like", "Me gusta", Icons.Heart, ToggleLike);
+        var mShuffle = AddOption("Shuffle the queue", "Mezclar la cola", Icons.Shuffle, () => SendCommand("shuffle"));
+        mRepeat = AddOption("Repeat", "Repetir", Icons.Repeat, () => SendCommand("toggleRepeat"));
+        AddOption("Start song radio", "Radio de esta canci\u00f3n", Icons.Radio, Radio);
+        AddOption("Add to playlist", "Agregar a playlist", Icons.Plus, OpenTargets);
+        AddOption("Open the console", "Abrir la consola", Icons.Terminal, () => Process.Start(new ProcessStartInfo(Terminal) { UseShellExecute = true }));
         menu.Items.Add(new ToolStripSeparator());
-        mPin = AddOption(Lang.T("Keep open", "Dejar abierta"), null, TogglePin);
-        mTopmost = AddOption(Lang.T("Always on top", "Siempre encima"), null, () => { topmost = !topmost; mTopmost.Checked = topmost; SetTopmost(topmost); SaveSettings(); });
-        mClickThrough = AddOption(Lang.T("Click-through", "Dejar pasar los clics"), null, ToggleClickThrough);
-        mTimer = AddOption(Lang.T("Sleep timer", "Temporizador"), Icons.Moon, () => { });
-        foreach (var v in new[] { 15, 30, 60, 90 }) { var n = v; AddTimerOption(n + Lang.T(" minutes", " minutos"), () => SetTimer(n)); }
-        AddTimerOption(Lang.T("When this song ends", "Al acabar la canci\u00f3n"), () => SetTimer(0));
-        mTimerOff = AddTimerOption(Lang.T("Turn off", "Desactivar"), () => SetTimer(-1));
-        AddOption(Lang.T("Settings", "Ajustes"), Icons.Gear, OpenSettings);
+        mPin = AddOption("Keep open", "Dejar abierta", null, TogglePin);
+        mTopmost = AddOption("Always on top", "Siempre encima", null, () => { topmost = !topmost; mTopmost.Checked = topmost; SetTopmost(topmost); SaveSettings(); });
+        mClickThrough = AddOption("Click-through", "Dejar pasar los clics", null, ToggleClickThrough);
+        mTimer = AddOption("Sleep timer", "Temporizador", Icons.Moon, () => { });
+        foreach (var v in new[] { 15, 30, 60, 90 }) { var n = v; AddTimerOption(n + " minutes", n + " minutos", () => SetTimer(n)); }
+        AddTimerOption("When this song ends", "Al acabar la canci\u00f3n", () => SetTimer(0));
+        mTimerOff = AddTimerOption("Turn off", "Desactivar", () => SetTimer(-1));
+        AddOption("Settings", "Ajustes", Icons.Gear, OpenSettings);
         menu.Items.Add(new ToolStripSeparator());
-        mHide = AddOption(Lang.T("Hide", "Ocultar"), null, ToggleVisible);
-        AddOption(Lang.T("Close the card", "Cerrar la tarjeta"), Icons.Cross, Close);
-        AddOption(Lang.T("Stop the music", "Parar la musica"), Icons.Stop, () => { try { BrowserHost.CloseBrowser(); } catch { } Close(); });
+        mHide = AddOption("Hide", "Ocultar", null, ToggleVisible);
+        AddOption("Close the card", "Cerrar la tarjeta", Icons.Cross, Close);
+        AddOption("Stop the music", "Parar la musica", Icons.Stop, () => { try { BrowserHost.CloseBrowser(); } catch { } Close(); });
         RoundCorners(menu); RoundCorners(mTimer.DropDown);
         // These options keep the menu open, so you can press several in a row.
         ToolStripItem picked = null;
@@ -250,9 +252,10 @@ class Mini : Form
         else jobs.Add(() => { WithMusic(() => { state = Music.Call("state"); }); sinceState.Restart(); notice = null; });
     }
 
-    ToolStripMenuItem AddTimerOption(string t, Action a)
+    ToolStripMenuItem AddTimerOption(string en, string es, Action a)
     {
-        var m = new ToolStripMenuItem(t, null, (s, e) => a()) { ForeColor = Foreground, Padding = new Padding(0, E(3), 0, E(3)) };
+        var m = new ToolStripMenuItem(Lang.T(en, es), null, (s, e) => a()) { ForeColor = Foreground, Padding = new Padding(0, E(3), 0, E(3)) };
+        menuTexts.Add(Tuple.Create(m, en, es));
         mTimer.DropDownItems.Add(m);
         return m;
     }
@@ -376,8 +379,8 @@ class Mini : Form
         for (int i = 0; i < 10; i++) shortcutRows[i] = R(8, 117 + i * 29, 504, 28);
         for (int i = 0; i < 6; i++) themeTiles[i] = R(16 + i % 3 * 166, 146 + i / 3 * 80, 158, 72);
         for (int i = 0; i < 8; i++) accentChips[i] = R(18 + i * 42, 348, 28, 28);
-        gearArea = R(484, 123, 24, 24); resetArea = R(416, 86, 92, 26); miniScreen = R(156, 218, 178, 100); lyricsSwitch = R(156, 364, 40, 22); startupSwitch = R(156, 396, 40, 22);
-        for (int i = 0; i < 3; i++) modeAreas[i] = R(156 + i * 84, 328, 80, 26);
+        gearArea = R(484, 123, 24, 24); resetArea = R(416, 86, 92, 26); miniScreen = R(156, 218, 178, 72); lyricsSwitch = R(156, 364, 40, 22); startupSwitch = R(156, 396, 40, 22);
+        for (int i = 0; i < 3; i++) { modeAreas[i] = R(156 + i * 84, 299, 80, 26); languageAreas[i] = R(156 + i * 84, 331, 80, 26); }
         for (int i = 0; i < 3; i++) settingBars[i] = R(156, 116 + i * 33, 266, 26);
 
         scrollTarget *= scale / before; scroll.X = scrollTarget; scroll.V = 0;
@@ -387,10 +390,11 @@ class Mini : Form
         dirty = true;
     }
 
-    ToolStripMenuItem AddOption(string t, Icons.IconPainter icon, Action a)
+    ToolStripMenuItem AddOption(string en, string es, Icons.IconPainter icon, Action a)
     {
-        var m = new ToolStripMenuItem(t, icon == null ? null : Icons.ToImage(icon, Foreground), (s, e) => a()) { ForeColor = Foreground, Padding = new Padding(0, E(3), 0, E(3)) };
+        var m = new ToolStripMenuItem(Lang.T(en, es), icon == null ? null : Icons.ToImage(icon, Foreground), (s, e) => a()) { ForeColor = Foreground, Padding = new Padding(0, E(3), 0, E(3)) };
         m.Tag = icon;
+        menuTexts.Add(Tuple.Create(m, en, es));
         menu.Items.Add(m);
         return m;
     }
@@ -967,7 +971,7 @@ class Mini : Form
         for (int i = 0; i < 3; i++) if (Rectangle.Inflate(settingBars[i], E(10), E(4)).Contains(p)) return i;
         if (R(8, 359, 420, 31).Contains(p)) return 5;
         if (R(8, 391, 420, 31).Contains(p)) return 9;
-        for (int i = 0; i < 3; i++) if (modeAreas[i].Contains(p)) return 6 + i;
+        for (int i = 0; i < 3; i++) { if (modeAreas[i].Contains(p)) return 6 + i; if (languageAreas[i].Contains(p)) return 20 + i; }
         if (!miniScreen.Contains(p)) return -1;
         return 10 + Math.Min(2, (p.X - miniScreen.X) * 3 / miniScreen.Width) + (p.Y - miniScreen.Y > miniScreen.Height / 2 ? 3 : 0);
     }
@@ -990,6 +994,7 @@ class Mini : Form
         else if (a >= 50) { fixedAccent = a - 50; SaveSettings(); Redraw(); }
         else if (a >= 40) { theme = a - 40; SaveSettings(); Redraw(); }
         else if (a >= 30) { page = a - 30; Redraw(); }
+        else if (a >= 20) { try { Lang.Choose(Lang.Choices[a - 20]); } catch (Exception) { NotifyPanel(Lang.T("Could not save it", "No se pudo guardar")); } ApplyLanguage(); }
         else if (a >= 10) MoveIsland(a - 10);
         else if (a >= 0) { dragging = a; DragTo(p.X); }
     }
@@ -1049,14 +1054,33 @@ class Mini : Form
             var r = new RectangleF(col == 0 ? miniScreen.X + mg : col == 1 ? miniScreen.X + (miniScreen.Width - wide) / 2 : miniScreen.Right - mg - wide, i < 3 ? miniScreen.Y + mg : miniScreen.Bottom - mg - thick, wide, thick);
             using (var b = new SolidBrush(i == position ? accent : Color.FromArgb(i == hoveredSetting - 10 ? 110 : 36, Foreground))) using (var p = RoundedRect(r, thick / 2)) g.FillPath(b, p);
         }
-        DrawText(g, Lang.T("Game mode", "Modo juego"), fSmall, Foreground, new Rectangle(E(16), modeAreas[0].Y, E(130), modeAreas[0].Height), StringAlignment.Near);
-        for (int i = 0; i < 3; i++)
-        {
-            if (i == gameMode || i == hoveredSetting - 6) using (var b = new SolidBrush(i == gameMode ? ChipColor : FieldColor)) using (var p = RoundedRect(modeAreas[i], modeAreas[i].Height / 2f)) g.FillPath(b, p);
-            DrawText(g, ModeNames[i], fSmall, i == gameMode || i == hoveredSetting - 6 ? Foreground : Muted, modeAreas[i], StringAlignment.Center);
-        }
+        DrawChoice(g, modeAreas, Lang.T("Game mode", "Modo juego"), ModeNames, gameMode, hoveredSetting - 6);
+        DrawChoice(g, languageAreas, Lang.T("Language", "Idioma"), LanguageNames, Array.IndexOf(Lang.Choices, Lang.Choice), hoveredSetting - 20);
         DrawSwitch(g, lyricsSwitch, Lang.T("Lyrics in the pill", "Letra en la pastilla"), lyricsInPill, hoveredSetting == 5, accent);
         DrawSwitch(g, startupSwitch, Lang.T("Start with Windows", "Iniciar con Windows"), startsWithWindows, hoveredSetting == 9, accent);
+    }
+
+    void DrawChoice(Graphics g, Rectangle[] areas, string name, string[] options, int chosen, int hovered)
+    {
+        DrawText(g, name, fSmall, Foreground, new Rectangle(E(16), areas[0].Y, E(130), areas[0].Height), StringAlignment.Near);
+        for (int i = 0; i < areas.Length; i++)
+        {
+            if (i == chosen || i == hovered) using (var b = new SolidBrush(i == chosen ? ChipColor : FieldColor)) using (var p = RoundedRect(areas[i], areas[i].Height / 2f)) g.FillPath(b, p);
+            DrawText(g, options[i], fSmall, i == chosen || i == hovered ? Foreground : Muted, areas[i], StringAlignment.Center);
+        }
+    }
+
+    static readonly string[] LanguageNames = { "Auto", "English", "Espa\u00f1ol" };
+
+    // Everything painted asks Lang.T each time. This refreshes the texts that are stored.
+    void ApplyLanguage()
+    {
+        foreach (var t in menuTexts) t.Item1.Text = Lang.T(t.Item2, t.Item3);
+        UpdateMenuTexts(); UpdateMenuKeys();
+        if (state == null && Music.OnlyIfOpen) notice = Lang.T("Music is closed", "Musica cerrada");
+        panelNotice = null;
+        if (panel && !picking && !creating && openedList == null && text == "") ShowTab(); // its message when empty
+        Redraw();
     }
 
     void DrawSwitch(Graphics g, Rectangle r, string name, bool enable, bool hovered, Color accent)
@@ -1528,6 +1552,7 @@ class Mini : Form
         while (true)
         {
             Thread.Sleep(400);
+            if (Lang.Reload() && IsHandleCreated) BeginInvoke((Action)ApplyLanguage); // changed from the terminal
             if (!Music.OnlyIfOpen) continue; // still opening
             try
             {
