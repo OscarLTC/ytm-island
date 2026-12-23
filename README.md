@@ -31,6 +31,7 @@ It plays through the official YouTube Music web player in your own browser, sign
 - Six themes, including one that follows the album art, plus eight accent options
 - Adjustable size, opacity and position, and global shortcuts you can change
 - Can start with Windows
+- Frees the browser's memory after 10 minutes paused, and picks up where you left off
 
 **Terminal player**
 
@@ -71,6 +72,8 @@ You need Windows 10 or 11 and one of Brave, Chrome, Edge or Vivaldi. The build s
 
 `build.ps1` puts `ytm.exe` and `ytmw.exe` in `~\.local\bin` and adds that folder to your user `PATH`. Use `-Destination <folder>` to install elsewhere, or `-NoPath` to leave `PATH` alone.
 
+You can also sign in from the island, in **Settings → Account**.
+
 Signing in is optional. Without an account you can still search and play, but not see your playlists or like songs.
 
 ## Usage
@@ -81,6 +84,7 @@ Signing in is optional. Without an account you can still search and play, but no
 | `ytm <song or artist>` | Search and play the first result |
 | `ytm mini` | Open the floating island |
 | `ytm login` | Sign in |
+| `ytm logout` | Sign out on this PC, keeping your settings |
 | `ytm pause` / `next` / `previous` | Control playback |
 | `ytm language auto` / `en` / `es` | Change the interface language |
 | `ytm stop` | Stop the music and close the player |
@@ -133,11 +137,13 @@ ytm-island opens your browser in the background with a separate profile, loads Y
 
 - You sign in on Google's own page, in a regular browser window. ytm-island never sees your password.
 - Your session stays in the browser profile under `~\.ytm`. Treat that folder like any browser profile and do not share it.
+- Signing out deletes that browser profile from this PC. If you change your default browser, each one has its own profile and session. To end the session on Google's side too, remove the device in your Google account.
 - There is no telemetry and no server. The app only talks to YouTube and its image hosts.
 - While music is open, the browser listens on a DevTools port reachable only from your own PC. Any program already running on your PC could use it to control that profile.
 
 ## Limitations
 
+- YouTube Music only plays inside a browser, and that is most of the memory in use: around 300 MB while playing. The island itself takes about 20 MB.
 - It relies on how the YouTube Music page works today, so a change on YouTube's side can break features until they are updated.
 - It does not block ads. Without YouTube Premium you will hear them.
 - Synced lyrics depend on the song. Some have plain lyrics, and some have none.
