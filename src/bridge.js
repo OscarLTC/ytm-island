@@ -80,6 +80,12 @@ window.__ytm = (() => {
         repeat: q.repeatMode || 'NONE', index: currentIndex(), queued: q.items.length
       };
     },
+    // Who is signed in, to show it in the settings.
+    async account() {
+      const h = findNodes(await api('/account/account_menu', {}), 'activeAccountHeaderRenderer')[0];
+      if (!h) throw new Error(t('YouTube did not send the account', 'YouTube no envio la cuenta'));
+      return { name: textOf(h.accountName), handle: textOf(h.channelHandle) || textOf(h.email), img: thumbnailOf(h.accountPhoto) };
+    },
     async search(q) {
       return toSongs(await api('/search', { query: q, params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D' }));
     },

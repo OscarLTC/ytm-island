@@ -168,6 +168,37 @@ static class BrowserHost
         }
     }
 
+    // Deletes the browser profile, where the session lives. Settings are outside it and are kept.
+    // It is renamed first, so it is all or nothing even if another ytm window opens the browser meanwhile.
+    public static void Logout()
+    {
+        string old = ProfileFolder + ".old";
+        DeleteFolder(old); // left over if an earlier attempt was cut short
+        if (!Directory.Exists(ProfileFolder)) return;
+        if (!Retry(() => { CloseBrowser(); Directory.Move(ProfileFolder, old); }))
+            throw new Exception(Lang.T("Could not sign out: the browser is still in use. If the sign-in window is open, close it.", "No se pudo cerrar sesion: el navegador sigue en uso. Si quedo abierta la ventana de login, cierrala."));
+        DeleteFolder(old);
+    }
+
+    static void DeleteFolder(string folder)
+    {
+        if (!Retry(() => { if (Directory.Exists(folder)) Directory.Delete(folder, true); }))
+            throw new Exception(Lang.T("Could not delete everything. Delete this folder: ", "No se pudo borrar todo. Borra esta carpeta: ") + folder);
+    }
+
+    // The browser takes a moment to release its files after closing.
+    static bool Retry(Action a)
+    {
+        for (int i = 0; i < 40; i++)
+        {
+            try { a(); return true; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Thread.Sleep(250);
+        }
+        return false;
+    }
+
     static string Http(string path, int timeoutMs)
     {
         var port = File.ReadAllLines(PortFile)[0].Trim();

@@ -77,6 +77,16 @@ static class Music
             BrowserHost.Login();
         }
     }
+
+    public static void Logout()
+    {
+        lock (gate)
+        {
+            if (cdp != null) cdp.Dispose();
+            cdp = null;
+            BrowserHost.Logout();
+        }
+    }
 }
 
 static class Program
@@ -90,7 +100,7 @@ static class Program
     static readonly Stopwatch sinceState = Stopwatch.StartNew();
     static string message = "", input; // input != null: a search is being typed
     static DateTime messageUntil;
-    static bool busy, quit, windowHidden;
+    static bool busy, quit, windowHidden, confirmingLogout;
     static double volumeShown = -1;
     static readonly BlockingCollection<Action> jobs = new BlockingCollection<Action>();
 
@@ -99,12 +109,12 @@ static class Program
         "enter    reproducir / abrir", "a        poner despues de la actual", "esc      volver", "",
         "espacio  pausa", "n  b     siguiente / anterior", "\u2190  \u2192     retroceder / adelantar 10 s", "+  -     volumen",
         "l        me gusta", "s        mezclar la cola", "r        repetir", "",
-        "m        tarjeta flotante", "i        iniciar sesion", "d        cerrar la interfaz y dejar la musica sonando", "q        salir y parar la musica" } : new[] {
+        "m        tarjeta flotante", "i        iniciar sesion", "o        cerrar sesion", "d        cerrar la interfaz y dejar la musica sonando", "q        salir y parar la musica" } : new[] {
         "/        search songs", "p        my playlists", "g        liked songs", "c        queue",
         "enter    play / open", "a        play after the current song", "esc      back", "",
         "space    pause", "n  b     next / previous", "\u2190  \u2192     back / forward 10 s", "+  -     volume",
         "l        like", "s        shuffle the queue", "r        repeat", "",
-        "m        floating card", "i        sign in", "d        close the interface, keep the music playing", "q        quit and stop the music" }; } }
+        "m        floating card", "i        sign in", "o        sign out", "d        close the interface, keep the music playing", "q        quit and stop the music" }; } }
 
     [STAThread]
     static int Main(string[] args)
@@ -116,6 +126,7 @@ static class Program
             switch (text.ToLowerInvariant())
             {
                 case "login": Console.WriteLine(Lang.T("Sign in in the window that opens, then close it.", "Inicia sesion en la ventana y cierrala al terminar.")); Music.Login(); break;
+                case "logout": Music.Logout(); Console.WriteLine(Lang.T("Signed out on this PC. Your settings were kept.", "Sesion cerrada en esta PC. Tus ajustes se conservan.")); return 0;
                 case "mini": Mini.Launch(); return 0;
                 case "mini-window": Mini.RunCard(); return 0;
                 case "mini-startup": case "mini-inicio": Mini.RunCard(true); return 0; // the second name is in startup entries made by older versions
@@ -129,9 +140,9 @@ static class Program
                     Console.WriteLine(Lang.T("Language: ", "Idioma: ") + Lang.Choice); return 0;
                 case "help": case "ayuda": case "-h": case "--help": case "/?":
                     Console.WriteLine(Lang.Es ? "ytm                      abrir la interfaz\nytm <cancion o artista>  buscar y reproducir\n" +
-                        "ytm mini                 ventana flotante para usar mientras juegas\nytm login                iniciar sesion\nytm pausa | siguiente | anterior | parar\nytm idioma auto | en | es\n\nDentro de la interfaz:" :
+                        "ytm mini                 ventana flotante para usar mientras juegas\nytm login                iniciar sesion\nytm logout               cerrar sesion en esta PC\nytm pausa | siguiente | anterior | parar\nytm idioma auto | en | es\n\nDentro de la interfaz:" :
                         "ytm                      open the interface\nytm <song or artist>     search and play\n" +
-                        "ytm mini                 floating card to use while you play games\nytm login                sign in\nytm pause | next | previous | stop\nytm language auto | en | es\n\nInside the interface:");
+                        "ytm mini                 floating card to use while you play games\nytm login                sign in\nytm logout               sign out on this PC\nytm pause | next | previous | stop\nytm language auto | en | es\n\nInside the interface:");
                     foreach (var l in HelpLines) Console.WriteLine("  " + l);
                     return 0;
             }
@@ -269,6 +280,18 @@ static class Program
         return false;
     }
 
+    static void SignOut()
+    {
+        RunJob(Lang.T("Signing out...", "Cerrando sesion..."), () => {
+            windowHidden = false;
+            Music.Logout();
+            lock (gate) { history.Clear(); view = new View { Kind = "help", Title = Lang.T("Shortcuts", "Atajos") }; }
+            var e = Music.Call("state"); // open again, now without an account
+            lock (gate) { state = e; sinceState.Restart(); }
+            Notify(Lang.T("Signed out. Press i to sign in, or / to search.", "Sesion cerrada. Pulsa i para iniciar sesion, o / para buscar."), 10);
+        });
+    }
+
     static void HandleKey(ConsoleKeyInfo k)
     {
         if (k.Key == ConsoleKey.C && (k.Modifiers & ConsoleModifiers.Control) != 0) { stopOnExit = true; quit = true; return; }
@@ -284,6 +307,14 @@ static class Program
                     if (q != "") RunJob(Lang.T("Searching...", "Buscando..."), () => SearchFor(q, false));
                 }
                 else if (!char.IsControl(k.KeyChar)) input += k.KeyChar;
+                return;
+            }
+
+            if (confirmingLogout)
+            {
+                confirmingLogout = false; message = "";
+                char c = char.ToLowerInvariant(k.KeyChar);
+                if (c == 'y' || c == 's') SignOut();
                 return;
             }
 
@@ -340,6 +371,12 @@ static class Program
                         lock (gate) { state = e; sinceState.Restart(); }
                         if (Json.Bool(e, "signedIn")) OpenPlaylists(); else Notify(Lang.T("You did not sign in.", "No se inicio sesion."), 5);
                     });
+                    break;
+                case 'o':
+                    if (state == null) break; // still opening
+                    if (!Json.Bool(state, "signedIn")) { Notify(Lang.T("You are not signed in.", "No has iniciado sesion."), 4); break; }
+                    confirmingLogout = true;
+                    message = Lang.T("Sign out on this PC? The music will stop. y = yes, any other key = no", "Cerrar sesion en esta PC? La musica se detendra. s = si, otra tecla = no"); messageUntil = DateTime.MaxValue;
                     break;
                 case 'm': Mini.Launch(); break;
                 case 'd': quit = true; break;

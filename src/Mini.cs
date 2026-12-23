@@ -141,6 +141,13 @@ class Mini : Form
     readonly Rectangle[] languageAreas = new Rectangle[3];
     readonly List<Tuple<ToolStripMenuItem, string, string>> menuTexts = new List<Tuple<ToolStripMenuItem, string, string>>(); // item, English, Spanish
 
+    // Account
+    volatile int session = -1;           // -1 not known yet, 0 signed out, 1 signed in
+    volatile object account;             // name, handle and picture
+    volatile string accountBusy;         // what is being done with the account, or null
+    volatile bool accountFailed;
+    bool confirmSignOut;
+
     // Lyrics
     volatile LyricsData lyrics;
     volatile string requestedLyrics;
@@ -170,7 +177,7 @@ class Mini : Form
     double endLeft = 999;
     volatile int fadeState;               // 0 no, 1 fading out, 2 the user changed it, 3 cancelled
     Rectangle volumeBar, timeBar, field, gearArea, resetArea, miniScreen;
-    readonly Rectangle[] pageTabs = new Rectangle[3], themeTiles = new Rectangle[6], accentChips = new Rectangle[8];
+    readonly Rectangle[] pageTabs = new Rectangle[4], accountButtons = new Rectangle[2], themeTiles = new Rectangle[6], accentChips = new Rectangle[8];
 
     static readonly string Folder = Path.GetDirectoryName(typeof(Mini).Assembly.Location), Terminal = Path.Combine(Folder, "ytm.exe");
 
@@ -375,7 +382,8 @@ class Mini : Form
         int px = E(12); var widths = new[] { 64, 74, 52, 56 };
         for (int i = 0; i < tabAreas.Length; i++) { tabAreas[i] = new Rectangle(px, E(123), E(widths[i]), E(24)); px += E(widths[i] + 4); }
         markX.X = tabAreas[activeTab].X; markW.X = tabAreas[activeTab].Width;
-        for (int i = 0; i < 3; i++) pageTabs[i] = R(106 + i * 72, 88, 70, 24);
+        for (int i = 0; i < 4; i++) pageTabs[i] = R(106 + i * 76, 88, 74, 24);
+        for (int i = 0; i < 2; i++) accountButtons[i] = R(16 + i * 158, 194, 150, 32);
         for (int i = 0; i < 10; i++) shortcutRows[i] = R(8, 117 + i * 29, 504, 28);
         for (int i = 0; i < 6; i++) themeTiles[i] = R(16 + i % 3 * 166, 146 + i / 3 * 80, 158, 72);
         for (int i = 0; i < 8; i++) accentChips[i] = R(18 + i * 42, 348, 28, 28);
@@ -681,6 +689,7 @@ class Mini : Form
                 if (z >= 0) { activeTab = z; ShowTab(); }
                 return;
             }
+            if (OffersSignIn && ListArea.Contains(p)) { OpenSettings(); OpenAccount(); return; }
             int f = RowAt(p);
             if (f >= 0) { if (OnMore(p)) QuickAction(f); else PickItem(f); }
             return;
@@ -820,7 +829,7 @@ class Mini : Form
     void ToggleLike()
     {
         if (Json.Str(state, "id") == "") { NotifyPanel(Lang.T("Nothing playing", "Nada sonando")); return; }
-        if (!Json.Bool(state, "signedIn")) { NotifyPanel(Lang.T("Sign in first: ytm login", "Inicia sesi\u00f3n: ytm login")); return; }
+        if (!Json.Bool(state, "signedIn")) { NotifyPanel(Lang.T("Sign in first: Settings, Account", "Inicia sesi\u00f3n en Ajustes, Cuenta")); return; }
         jobs.Add(() =>
         {
             Music.Call("toggleLike"); Thread.Sleep(250);
@@ -937,6 +946,121 @@ class Mini : Form
         DrawText(g, fixedAccent == 0 ? Lang.T("Follows each song's album art", "Seg\u00fan la car\u00e1tula de cada canci\u00f3n") : Lang.T("The same for every song", "El mismo para todas las canciones"), fBody, Muted, R(16, 388, 340, 20), StringAlignment.Near);
     }
 
+    // ---------- Account ----------
+
+    const int AccountPage = 3;
+
+    // An empty list because there is no account: clicking it goes to sign in.
+    bool OffersSignIn { get { var l = rows; return session == 0 && l != null && l.Count == 0 && (viewKind == "playlists" || viewKind == "pick"); } }
+
+    bool CheckSession()
+    {
+        var e = Music.Call("state"); state = e; sinceState.Restart();
+        session = Json.Bool(e, "signedIn") ? 1 : 0;
+        return session == 1;
+    }
+
+    // Nothing from one account may show up in the next one.
+    void ForgetAccount() { account = null; accountFailed = confirmSignOut = false; recommended = myLists = null; }
+
+    void ResetLists() { ForgetAccount(); picking = creating = false; openedList = null; toAdd = null; text = ""; searchAt = -1; NewView("songs"); if (panel && !showSettings) ShowTab(); }
+
+    void OpenAccount()
+    {
+        page = AccountPage; confirmSignOut = false;
+        Redraw();
+        if (accountBusy == null && session != 0 && account == null) LoadAccount();
+    }
+
+    void LoadAccount()
+    {
+        AccountJob(Lang.T("Loading...", "Cargando..."), () =>
+        {
+            accountFailed = false;
+            try { WithMusic(() => { if (CheckSession()) account = Music.Call("account"); }); notice = null; }
+            catch (Exception) { accountFailed = true; }
+        });
+    }
+
+    void SignIn()
+    {
+        AccountJob(Lang.T("Sign in in the window, then close it", "Inicia sesi\u00f3n en la ventana y ci\u00e9rrala al terminar"), () =>
+        {
+            state = null; notice = Lang.T("Signing in...", "Iniciando sesi\u00f3n...");
+            Music.Login();
+            WithMusic(() => CheckSession());
+            notice = null;
+            BeginInvoke((Action)(() => { ResetLists(); if (session == 1) LoadAccount(); }));
+            NotifyPanel(session == 1 ? Lang.T("Signed in", "Sesi\u00f3n iniciada") : Lang.T("You did not sign in", "No se inici\u00f3 sesi\u00f3n"));
+        });
+        OpenPanel(false); // leaves room for the sign-in window
+    }
+
+    void SignOut()
+    {
+        AccountJob(Lang.T("Signing out...", "Cerrando sesi\u00f3n..."), () =>
+        {
+            Music.Logout();
+            state = null; session = 0; playingWanted = -1; notice = Lang.T("Music is closed", "Musica cerrada");
+            BeginInvoke((Action)ResetLists);
+            NotifyPanel(Lang.T("Signed out", "Sesi\u00f3n cerrada"));
+        });
+    }
+
+    void AccountJob(string what, Action a)
+    {
+        if (accountBusy != null) return;
+        accountBusy = what; Redraw();
+        jobs.Add(() =>
+        {
+            try { a(); }
+            catch (Exception e) { NotifyPanel(e.Message); }
+            finally { accountBusy = null; }
+        });
+    }
+
+    // Text of each button, or null when it is not there. "Cancel" takes the place of "Sign out", so a double click does not confirm.
+    string AccountButton(int i)
+    {
+        if (accountBusy != null) return null;
+        if (confirmSignOut) return i == 0 ? Lang.T("Cancel", "Cancelar") : Lang.T("Yes, sign out", "S\u00ed, cerrar sesi\u00f3n");
+        if (session == 1) return i == 0 ? Lang.T("Sign out", "Cerrar sesi\u00f3n") : null;
+        if (session == 0) return i == 0 ? Lang.T("Sign in", "Iniciar sesi\u00f3n") : null;
+        return i == 0 ? (accountFailed ? Lang.T("Try again", "Reintentar") : Lang.T("Open", "Abrir")) : null;
+    }
+
+    void ClickAccount(int i)
+    {
+        if (confirmSignOut) { confirmSignOut = false; if (i == 1) SignOut(); }
+        else if (session == 1) confirmSignOut = true;
+        else if (session == 0) SignIn();
+        else LoadAccount();
+        Redraw();
+    }
+
+    void DrawAccount(Graphics g, Color accent)
+    {
+        var a = account; var art = a == null ? null : GetCover(Json.Str(a, "img"));
+        DrawCover(g, R(16, 128, 50, 50), art == null ? null : art.Large, 9 * scale);
+        string name = accountBusy ?? (session == 0 ? Lang.T("You are not signed in", "No has iniciado sesi\u00f3n")
+            : session < 0 ? (accountFailed ? Lang.T("Could not load it", "No se pudo cargar") : Lang.T("Music is closed", "Musica cerrada")) : a != null ? Json.Str(a, "name") : Lang.T("Signed in", "Sesi\u00f3n iniciada"));
+        string sub = accountBusy != null ? "" : session == 0 ? Lang.T("Sign in to see your playlists and like songs", "Inicia sesi\u00f3n para ver tus playlists y marcar me gusta")
+            : a != null ? Json.Str(a, "handle") : accountFailed ? Lang.T("Could not load the name of the account", "No se pudo cargar el nombre de la cuenta") : "";
+        DrawText(g, name, fTitle, Foreground, R(78, 131, 426, 22), StringAlignment.Near);
+        DrawText(g, sub, fBody, Muted, R(78, 153, 426, 20), StringAlignment.Near);
+        for (int i = 0; i < 2; i++)
+        {
+            string x = AccountButton(i); var r = accountButtons[i];
+            if (x == null) continue;
+            bool danger = confirmSignOut && i == 1;
+            using (var b = new SolidBrush(danger ? Brand : hoveredSetting == 80 + i ? Faint : ChipColor)) using (var p = RoundedRect(r, r.Height / 2f)) g.FillPath(b, p);
+            DrawText(g, x, fSmall, danger ? Color.White : Foreground, r, StringAlignment.Center);
+        }
+        string footer = panelNotice ?? (confirmSignOut ? Lang.T("The music will stop. Your settings are kept.", "La m\u00fasica se detendr\u00e1. Tus ajustes se conservan.")
+            : session == 0 && accountBusy == null ? Lang.T("You sign in on Google's own page. ytm-island never sees your password.", "Inicias sesi\u00f3n en la p\u00e1gina de Google. ytm-island nunca ve tu contrase\u00f1a.") : "");
+        DrawText(g, footer, fBody, panelNotice != null ? Foreground : Muted, R(16, 236, 488, 20), StringAlignment.Near);
+    }
+
     // ---------- Settings ----------
 
     void OpenSettings()
@@ -945,18 +1069,24 @@ class Mini : Form
         if (clickThrough) ToggleClickThrough(); // otherwise they could not be clicked
         StopTyping();
         showSettings = panel = true; hoveredSetting = -1; startsWithWindows = StartsWithWindows();
+        if (page == AccountPage) OpenAccount();
         HoldOpen();
     }
 
     static int Clamp(int i, int v) { return Math.Max(Minimum[i], Math.Min(Maximum[i], v)); }
     int SettingValue(int i) { return i == dragging ? dragValue : i == 0 ? sizePercent : i == 1 ? edgeDistance : opacity; }
 
-    // What is under the mouse: 0-2 sliders, 3 back, 4 reset, 5 lyrics, 6-8 game mode, 9 start with Windows, 10-15 spots on the mini screen, 30-32 pages, 40-45 themes, 50-57 accents, 60-69 shortcuts.
+    // What is under the mouse: 0-2 sliders, 3 back, 4 reset, 5 lyrics, 6-8 game mode, 9 start with Windows, 10-15 spots on the mini screen, 30-32 pages, 40-45 themes, 50-57 accents, 60-69 shortcuts, 80-81 account.
     int SettingAt(Point p)
     {
-        if (resetArea.Contains(p)) return 4;
+        if (page != AccountPage && resetArea.Contains(p)) return 4;
         if (R(8, 84, 96, 30).Contains(p)) return 3;
-        for (int i = 0; i < 3; i++) if (pageTabs[i].Contains(p)) return 30 + i;
+        for (int i = 0; i < 4; i++) if (pageTabs[i].Contains(p)) return 30 + i;
+        if (page == AccountPage)
+        {
+            for (int i = 0; i < 2; i++) if (AccountButton(i) != null && accountButtons[i].Contains(p)) return 80 + i;
+            return -1;
+        }
         if (page == 2)
         {
             for (int i = 0; i < 10; i++) if (shortcutRows[i].Contains(p)) return 60 + i;
@@ -980,6 +1110,7 @@ class Mini : Form
     {
         int a = SettingAt(p);
         if (capturing >= 0) { bool sameOne = a == 60 + Array.IndexOf(ShortcutOrder, capturing); StopTyping(); if (sameOne) return; }
+        if (a < 80) confirmSignOut = false;
         if (a == 3) OpenPanel(true);
         else if (a == 4 && page == 2) { DefaultShortcuts(); SaveShortcuts(); RegisterShortcuts(); NotifyPanel(Lang.T("Default shortcuts restored", "Atajos originales")); }
         else if (a == 4)
@@ -990,9 +1121,11 @@ class Mini : Form
         else if (a == 5) { lyricsInPill = !lyricsInPill; SaveSettings(); Redraw(); }
         else if (a >= 6 && a <= 8) { gameMode = a - 6; SaveSettings(); Redraw(); }
         else if (a == 9) SetStartsWithWindows(!startsWithWindows);
+        else if (a >= 80) ClickAccount(a - 80);
         else if (a >= 60) { capturing = ShortcutOrder[a - 60]; panelNotice = null; ReleaseShortcuts(); StartTyping(); }
         else if (a >= 50) { fixedAccent = a - 50; SaveSettings(); Redraw(); }
         else if (a >= 40) { theme = a - 40; SaveSettings(); Redraw(); }
+        else if (a == 30 + AccountPage) OpenAccount();
         else if (a >= 30) { page = a - 30; Redraw(); }
         else if (a >= 20) { try { Lang.Choose(Lang.Choices[a - 20]); } catch (Exception) { NotifyPanel(Lang.T("Could not save it", "No se pudo guardar")); } ApplyLanguage(); }
         else if (a >= 10) MoveIsland(a - 10);
@@ -1024,14 +1157,15 @@ class Mini : Form
         var art = CurrentArt(); var accent = AccentFor(art);
         Icons.BackArrow(g, new RectangleF(E(12), E(91), E(16), E(16)), hoveredSetting == 3 ? Foreground : Muted);
         DrawText(g, Lang.T("Settings", "Ajustes"), fTitle, Foreground, R(34, 86, 200, 26), StringAlignment.Near);
-        DrawText(g, Lang.T("Reset", "Restablecer"), fBody, hoveredSetting == 4 ? Foreground : Muted, resetArea, StringAlignment.Far);
-        for (int i = 0; i < 3; i++)
+        if (page != AccountPage) DrawText(g, Lang.T("Reset", "Restablecer"), fBody, hoveredSetting == 4 ? Foreground : Muted, resetArea, StringAlignment.Far);
+        for (int i = 0; i < 4; i++)
         {
             if (i == page) using (var b = new SolidBrush(ChipColor)) using (var p = RoundedRect(pageTabs[i], pageTabs[i].Height / 2f)) g.FillPath(b, p);
-            DrawText(g, i == 0 ? "General" : i == 1 ? Lang.T("Look", "Aspecto") : Lang.T("Shortcuts", "Atajos"), fSmall, i == page || i == hoveredSetting - 30 ? Foreground : Muted, pageTabs[i], StringAlignment.Center);
+            DrawText(g, i == 0 ? "General" : i == 1 ? Lang.T("Look", "Aspecto") : i == 2 ? Lang.T("Shortcuts", "Atajos") : Lang.T("Account", "Cuenta"), fSmall, i == page || i == hoveredSetting - 30 ? Foreground : Muted, pageTabs[i], StringAlignment.Center);
         }
         if (page == 1) { DrawLook(g, accent); return; }
         if (page == 2) { DrawShortcuts(g, accent); return; }
+        if (page == AccountPage) { DrawAccount(g, accent); return; }
         for (int i = 0; i < 3; i++)
         {
             var r = settingBars[i]; int v = SettingValue(i); double n = (v - Minimum[i]) / (double)(Maximum[i] - Minimum[i]);
@@ -1221,8 +1355,8 @@ class Mini : Form
                 if (cached) ShowList("playlists", myLists); // shown instantly and refreshed in the background
                 RequestList("playlists", cached, () =>
                 {
-                    bool signedIn = Json.Bool(Music.Call("state"), "signedIn");
-                    emptyMessage = signedIn ? Lang.T("You have no playlists", "No tienes playlists") : Lang.T("Sign in from the terminal with: ytm login", "Inicia sesion en la terminal con: ytm login");
+                    bool signedIn = CheckSession();
+                    emptyMessage = signedIn ? Lang.T("You have no playlists", "No tienes playlists") : Lang.T("Click here to sign in", "Haz clic aqu\u00ed para iniciar sesi\u00f3n");
                     return signedIn ? Music.Items("playlists") : new List<Item>();
                 }, l => myLists = l);
                 break;
@@ -1467,11 +1601,11 @@ class Mini : Form
         StopTyping();
         toAdd = new Item { Id = id, Title = Json.Str(state, "title") };
         text = ""; searchAt = -1; openedList = null; showSettings = creating = false; picking = panel = true;
-        emptyMessage = Lang.T("Sign in from the terminal with: ytm login", "Inicia sesion en la terminal con: ytm login");
+        emptyMessage = Lang.T("Click here to sign in", "Haz clic aqu\u00ed para iniciar sesi\u00f3n");
         RequestList("pick", false, () =>
         {
             var l = new List<Item>();
-            if (!Json.Bool(Music.Call("state"), "signedIn")) return l;
+            if (!CheckSession()) return l;
             l.Add(new Item { Id = "", Title = Lang.T("New playlist", "Nueva playlist"), Artist = Lang.T("Private, starts with this song", "Privada, empieza con esta canci\u00f3n"), Duration = "", ImageUrl = "" });
             l.AddRange(Music.Items("targets", id));
             return l;
@@ -1561,12 +1695,15 @@ class Mini : Form
                     BeginInvoke((Action)(() => { if (viewKind == "queue" && text == "") ShowQueue(true); }));
                 bool changes = Json.Str(e, "id") != Json.Str(state, "id") || Json.Bool(e, "playing") != Json.Bool(state, "playing") || Json.Num(e, "vol") != Json.Num(state, "vol");
                 state = e; sinceState.Restart(); ConfirmPause();
+                int now = Json.Bool(e, "signedIn") ? 1 : 0;
+                if (session >= 0 && session != now) { ForgetAccount(); changes = true; }
+                session = now;
                 if (notice != null) { notice = null; changes = true; }
                 if (Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) BrowserHost.HideWindow();
                 if (!Json.Bool(e, "ad") && (lyricsInPill || panel && viewKind == "lyrics")) RequestLyrics(Json.Str(e, "id"));
                 if (changes) Redraw();
             }
-            catch { state = null; playingWanted = -1; notice = Lang.T("Music is closed", "Musica cerrada"); Redraw(); Thread.Sleep(1000); }
+            catch { if (state != null) { ForgetAccount(); session = -1; } state = null; playingWanted = -1; notice = Lang.T("Music is closed", "Musica cerrada"); Redraw(); Thread.Sleep(1000); }
         }
     }
 
@@ -1880,7 +2017,7 @@ class Mini : Form
     {
         var s = state; var pr = pending; var art = CurrentArt(); var accent = AccentFor(art);
         DrawCover(g, R(12, 9, 50, 50), art == null ? null : art.Large, 9 * scale);
-        string sub = !panel && panelNotice != null ? panelNotice : pr != null ? pr.Artist : notice == Lang.T("Music is closed", "Musica cerrada") ? Lang.T("Press play to open it", "Pulsa play para abrirla") : notice != null ? "" : Json.Str(s, "id") == "" ? Lang.T("Search with the magnifier", "Busca algo con la lupa") : Json.Str(s, "artist");
+        string sub = !panel && panelNotice != null ? panelNotice : pr != null ? pr.Artist : notice == Lang.T("Music is closed", "Musica cerrada") ? Lang.T("Press play to open it", "Pulsa play para abrirla") : notice != null ? (accountBusy != null && s == null ? Lang.T("Then close the window", "Luego cierra la ventana") : "") : Json.Str(s, "id") == "" ? Lang.T("Search with the magnifier", "Busca algo con la lupa") : Json.Str(s, "artist");
         DrawText(g, TitleText(), fTitle, Foreground, R(74, 14, 160, 20), StringAlignment.Near);
         int taken = 0;
         if (timerText != "")
@@ -1952,7 +2089,7 @@ class Mini : Form
                 }
             return;
         }
-        if (l.Count == 0) { DrawText(g, emptyMessage, fBody, Muted, new Rectangle(area.X, area.Y, area.Width, E(80)), StringAlignment.Center); return; }
+        if (l.Count == 0) { DrawText(g, emptyMessage, fBody, OffersSignIn ? Foreground : Muted, new Rectangle(area.X, area.Y, area.Width, E(80)), StringAlignment.Center); return; }
         int nowIndex = pending != null ? pickedIndex : (int)Json.Num(state, "index");
         string id = pending != null ? pending.Id : Json.Str(state, "id");
         for (int i = Math.Max(0, (int)(scroll.X / hf)); i < l.Count; i++)
