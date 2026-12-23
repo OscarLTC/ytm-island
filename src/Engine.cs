@@ -112,7 +112,7 @@ static class BrowserHost
         return path;
     }
 
-    static string BaseName(string exe) { return Path.GetFileNameWithoutExtension(exe).ToLowerInvariant().Replace(' ', '-'); }
+    static string BaseName(string exe) { return exe == null ? "" : Platform.BrowserName(exe).ToLowerInvariant().Replace(' ', '-'); }
 
     static Process Launch(bool visible, params string[] extra)
     {
@@ -178,13 +178,15 @@ static class BrowserHost
         using (var sr = new StreamReader(r.GetResponseStream())) return sr.ReadToEnd();
     }
 
-    public static Cdp Connect()
+    // Vivaldi replaces the tab while it starts, and leaves it blank if something is already connected to it.
+    // The title is empty until the final page begins to load, so wait for it unless the browser had already started.
+    public static Cdp Connect(bool started = true)
     {
         try
         {
             if (!File.Exists(PortFile)) return null;
             foreach (var t in Json.AsArray(Json.A(Http("/json/list", 1500))))
-                if (Json.Str(t, "type") == "page" && Json.Str(t, "url").StartsWith(Provider.Current.HomeUrl))
+                if (Json.Str(t, "type") == "page" && Json.Str(t, "url").StartsWith(Provider.Current.HomeUrl) && (started || Json.Str(t, "title") != ""))
                     return new Cdp(Json.Str(t, "webSocketDebuggerUrl"));
         }
         catch { }
@@ -210,7 +212,7 @@ static class BrowserHost
         {
             if (!movedAside) movedAside = Platform.MoveAside(p.Id);
             if (!created) created = CreateHiddenWindow();
-            if (c == null) c = Connect();
+            if (c == null) c = Connect(false);
             if (c != null && (movedAside || clock.ElapsedMilliseconds > 8000)) { WaitForPage(c); Platform.PageReady(c); return c; }
             Thread.Sleep(40);
         }

@@ -20,7 +20,7 @@ static class Platform
 
     // ---------- Browser ----------
 
-    public static string NoBrowser { get { return Lang.T("Brave, Chrome, Edge or Vivaldi is required.", "Necesito Brave, Chrome, Edge o Vivaldi."); } }
+    public static string NoBrowser { get { return Lang.T("Brave, Chrome, Edge, Vivaldi, Opera or Chromium is required.", "Necesito Brave, Chrome, Edge, Vivaldi, Opera o Chromium."); } }
     public static string SignInHint { get { return Lang.T("Sign in in the browser window, then close it.", "Inicia sesion en la ventana del navegador y cierrala al terminar."); } }
 
     // The default browser, if it is Chromium based (the only ones that can be driven this way).
@@ -34,17 +34,29 @@ static class Platform
                 using (var c = Registry.ClassesRoot.OpenSubKey(k.GetValue("ProgId") + @"\shell\open\command"))
                 {
                     var exe = ((string)c.GetValue("")).Split('"')[1];
-                    if (Array.IndexOf(new[] { "brave", "chrome", "msedge", "vivaldi" }, Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()) >= 0 && File.Exists(exe)) return exe;
+                    // Older versions of Opera register a launcher that closes at once: the browser is next to it.
+                    if (Path.GetFileName(exe).ToLowerInvariant() == "launcher.exe") exe = Path.Combine(Path.GetDirectoryName(exe), "opera.exe");
+                    if (Array.IndexOf(new[] { "brave", "chrome", "msedge", "vivaldi", "opera" }, Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()) >= 0 && File.Exists(exe)) return exe;
                 }
             }
             catch { } // missing key or another format: try the next one
-        foreach (var root in new[] { "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA" })
-            foreach (var rel in new[] { @"BraveSoftware\Brave-Browser\Application\brave.exe", @"Google\Chrome\Application\chrome.exe", @"Microsoft\Edge\Application\msedge.exe" })
+        // Edge goes last: it comes with Windows, so nothing after it would ever be used.
+        foreach (var rel in new[] { @"BraveSoftware\Brave-Browser\Application\brave.exe", @"Google\Chrome\Application\chrome.exe", @"Vivaldi\Application\vivaldi.exe",
+            @"Programs\Opera\opera.exe", @"Opera\opera.exe", @"Programs\Opera GX\opera.exe", @"Opera GX\opera.exe", @"Chromium\Application\chrome.exe", @"Microsoft\Edge\Application\msedge.exe" })
+            foreach (var root in new[] { "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA" })
             {
                 var b = Environment.GetEnvironmentVariable(root);
                 if (b != null && File.Exists(Path.Combine(b, rel))) return Path.Combine(b, rel);
             }
         return null;
+    }
+
+    // Names its profile. Chromium uses the same file name as Chrome, and every edition of Opera is opera.exe: the folder tells them apart.
+    public static string BrowserName(string exe)
+    {
+        string name = Path.GetFileNameWithoutExtension(exe);
+        if (name.ToLowerInvariant() == "opera") return Path.GetFileName(Path.GetDirectoryName(exe));
+        return exe.IndexOf(@"\Chromium\", StringComparison.OrdinalIgnoreCase) >= 0 ? "chromium" : name;
     }
 
     // The hidden page is a real window, created through DevTools and moved off the screen.

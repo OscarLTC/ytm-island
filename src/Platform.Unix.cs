@@ -58,17 +58,19 @@ static class Platform
 
     // ---------- Browser ----------
 
-    public static string NoBrowser { get { return mac ? Lang.T("Brave, Chrome, Edge, Vivaldi or Chromium is required.", "Necesito Brave, Chrome, Edge, Vivaldi o Chromium.")
-        : Lang.T("Brave, Chrome, Edge, Vivaldi or Chromium is required. The Snap and Flatpak versions do not work.", "Necesito Brave, Chrome, Edge, Vivaldi o Chromium. Las versiones de Snap y Flatpak no sirven."); } }
+    public static string NoBrowser { get { return mac ? Lang.T("Brave, Chrome, Edge, Vivaldi, Opera or Chromium is required.", "Necesito Brave, Chrome, Edge, Vivaldi, Opera o Chromium.")
+        : Lang.T("Brave, Chrome, Edge, Vivaldi, Opera or Chromium is required. The Snap and Flatpak versions do not work.", "Necesito Brave, Chrome, Edge, Vivaldi, Opera o Chromium. Las versiones de Snap y Flatpak no sirven."); } }
     // On macOS an app keeps running after its last window is closed.
     public static string SignInHint { get { return mac ? Lang.T("Sign in in the browser window, then quit that browser with Cmd+Q.", "Inicia sesion en la ventana del navegador y cierra ese navegador con Cmd+Q.")
         : Lang.T("Sign in in the browser window, then close it.", "Inicia sesion en la ventana del navegador y cierrala al terminar."); } }
 
     public static string FindBrowser() { return mac ? FindOnMac() : FindOnLinux(); }
 
+    public static string BrowserName(string exe) { return Path.GetFileNameWithoutExtension(exe); } // names its profile
+
     static string FindOnMac()
     {
-        foreach (var n in new[] { "Google Chrome", "Brave Browser", "Microsoft Edge", "Vivaldi", "Chromium" })
+        foreach (var n in new[] { "Google Chrome", "Brave Browser", "Microsoft Edge", "Vivaldi", "Opera", "Opera GX", "Chromium" })
             foreach (var root in new[] { "/Applications", Path.Combine(home, "Applications") })
             {
                 var exe = root + "/" + n + ".app/Contents/MacOS/" + n;
@@ -79,7 +81,7 @@ static class Platform
 
     static string FindOnLinux()
     {
-        var names = new List<string> { "google-chrome-stable", "google-chrome", "brave-browser-stable", "brave-browser", "brave", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi", "chromium", "chromium-browser" };
+        var names = new List<string> { "google-chrome-stable", "google-chrome", "brave-browser-stable", "brave-browser", "brave", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi", "opera", "opera-gx", "chromium", "chromium-browser" };
         var preferred = DefaultBrowser(); // "google-chrome.desktop" and the like
         if (names.Contains(preferred)) names.Insert(0, preferred);
         var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(f => f != "" && !f.StartsWith("/snap/")).ToArray(); // a snap cannot use ~/.ytm

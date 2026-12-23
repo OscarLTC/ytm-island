@@ -58,7 +58,7 @@ The interface is in English or Spanish. It follows the language of your Windows,
 
 ## Install
 
-You need Windows 10 or 11 and one of Brave, Chrome, Edge or Vivaldi.
+You need Windows 10 or 11 and one of Brave, Chrome, Edge, Vivaldi, Opera, Opera GX or Chromium. It uses your default browser if it is one of them.
 
 1. Download [**ytm-windows.zip**](https://github.com/OscarLTC/ytm-island/releases/latest/download/ytm-windows.zip) and extract it into a folder where it can stay.
 2. Open `ytmw.exe` for the floating island, or `ytm.exe` for the terminal player.
@@ -87,7 +87,7 @@ The build script uses the C# compiler that already ships with Windows, so there 
 
 Only the terminal player is available there, not the island. It is tested on Linux with Chrome; **macOS is experimental** and has not been tried on a real Mac yet.
 
-You need Chrome, Brave, Edge, Vivaldi or Chromium. On Linux, the Snap and Flatpak versions of the browser do not work.
+You need Chrome, Brave, Edge, Vivaldi, Opera, Opera GX or Chromium. On Linux, the Snap and Flatpak versions of the browser do not work.
 
 Choose `linux-x64`, `linux-arm64`, `macos-arm64` (Apple silicon) or `macos-x64` (Intel), and run:
 
