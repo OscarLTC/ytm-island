@@ -4,8 +4,10 @@
 
 <p align="center">
   <a href="https://github.com/OscarLTC/ytm-island/actions/workflows/build.yml"><img src="https://github.com/OscarLTC/ytm-island/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
+  <a href="https://github.com/OscarLTC/ytm-island/releases/latest"><img src="https://img.shields.io/github/v/release/OscarLTC/ytm-island?color=ff4655" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff4655" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/terminal-Linux%20%7C%20macOS-f5a623" alt="Terminal player on Linux and macOS">
   <img src="https://img.shields.io/badge/C%23-.NET%20Framework%204-512bd4" alt="C# on .NET Framework 4">
   <img src="https://img.shields.io/badge/dependencies-none-2ea44f" alt="No dependencies">
 </p>

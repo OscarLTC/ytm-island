@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 - unreleased
+## 2.0.0 - 2026-12-23
 
 - Edit the queue: in the island, drag a song to reorder it or remove it with the cross; in the terminal player, `x` removes it and `Shift+↑` / `Shift+↓` move it
 - Ready-made downloads for Windows, Linux and macOS, so there is nothing to build

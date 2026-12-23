@@ -4,7 +4,7 @@ Thanks for helping out.
 
 ## Reporting a bug
 
-Open an issue with your Windows version, your browser, what you did and what happened. Please do not attach anything from `~\.ytm`: it contains your signed-in browser profile.
+Open an issue with your system and its version, your browser, what you did and what happened. Please do not attach anything from `~\.ytm`: it contains your signed-in browser profile.
 
 ## Building
 

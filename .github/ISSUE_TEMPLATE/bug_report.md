@@ -11,7 +11,8 @@ labels: bug
 **Steps to reproduce**
 
 **Your setup**
-- Windows version:
+- App version:
+- Windows, Linux or macOS, and its version:
 - Browser and version:
 - Terminal player or floating island:
 - Signed in: yes / no
