@@ -1,0 +1,5 @@
+bin/
+*.exe
+.ytm/
+.vs/
+.vscode/

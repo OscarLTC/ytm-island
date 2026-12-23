@@ -1,0 +1,160 @@
+<p align="center">
+  <img src="docs/banner.png" alt="ytm-island: YouTube Music from your terminal, with a floating island for gaming" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/OscarLTC/ytm-island/actions/workflows/build.yml"><img src="https://github.com/OscarLTC/ytm-island/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff4655" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/C%23-.NET%20Framework%204-512bd4" alt="C# on .NET Framework 4">
+  <img src="https://img.shields.io/badge/dependencies-none-2ea44f" alt="No dependencies">
+</p>
+
+**ytm-island** is a small, unofficial YouTube Music client for Windows. Type `ytm` for a keyboard-driven terminal player, or `ytm mini` for a floating island that sits on top of your game and gets out of the way.
+
+It plays through the official YouTube Music web player in your own browser, signed in with your own account. No API keys, and nothing to install besides the app itself.
+
+<p align="center">
+  <img src="docs/demo.gif" alt="The pill opens into a card, then a panel with songs, settings and themes">
+</p>
+
+## Features
+
+**Floating island**
+
+- A pill that opens into a player when you hover over it, and into a full panel when you need more
+- Recommendations, search, your playlists, the queue and time-synced lyrics
+- Like, shuffle, repeat, song radio, add to playlist and a sleep timer with fade-out
+- Never takes keyboard focus from your game unless you are typing in it
+- Game mode: turns subtle, or hides completely, when a fullscreen game is in front
+- Click-through mode, so clicks go straight to whatever is underneath
+- Six themes, including one that follows the album art, plus eight accent options
+- Adjustable size, opacity and position, and global shortcuts you can change
+- Can start with Windows
+
+**Terminal player**
+
+- Search, playlists, liked songs and queue, all from the keyboard
+- One-line commands for scripts: `ytm pause`, `ytm next`, `ytm daft punk`
+- Close the interface and keep the music playing
+
+The interface is in English, or in Spanish if your Windows is in Spanish.
+
+## Screenshots
+
+| Lyrics | Themes |
+| :---: | :---: |
+| <img src="docs/lyrics.png" alt="Time-synced lyrics" width="420"> | <img src="docs/themes.png" alt="Theme and accent settings" width="420"> |
+| **Settings** | **Light theme** |
+| <img src="docs/settings.png" alt="General settings" width="420"> | <img src="docs/light.png" alt="Light theme" width="420"> |
+
+<p align="center">
+  <img src="docs/terminal.png" alt="The terminal player showing search results" width="860">
+</p>
+
+## Install
+
+You need Windows 10 or 11 and one of Brave, Chrome, Edge or Vivaldi. The build script uses the C# compiler that already ships with Windows, so there is no SDK to install.
+
+1. Download this repository (**Code → Download ZIP**) and extract it, or clone it with `git clone https://github.com/OscarLTC/ytm-island.git`.
+2. Open PowerShell in that folder and run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\build.ps1
+   ```
+
+3. Open a new terminal and sign in:
+
+   ```powershell
+   ytm login
+   ```
+
+`build.ps1` puts `ytm.exe` and `ytmw.exe` in `~\.local\bin` and adds that folder to your user `PATH`. Use `-Destination <folder>` to install elsewhere, or `-NoPath` to leave `PATH` alone.
+
+Signing in is optional. Without an account you can still search and play, but not see your playlists or like songs.
+
+## Usage
+
+| Command | What it does |
+| --- | --- |
+| `ytm` | Open the terminal player |
+| `ytm <song or artist>` | Search and play the first result |
+| `ytm mini` | Open the floating island |
+| `ytm login` | Sign in |
+| `ytm pause` / `next` / `previous` | Control playback |
+| `ytm stop` | Stop the music and close the player |
+| `ytm help` | List every command and key |
+
+### Global shortcuts
+
+These work from any window while the island is open. Change them in **Settings → Shortcuts**.
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+Alt+P` | Play / pause |
+| `Ctrl+Alt+→` / `Ctrl+Alt+←` | Next / previous |
+| `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Volume up / down |
+| `Ctrl+Alt+B` | Search |
+| `Ctrl+Alt+F` | Keep the island open |
+| `Ctrl+Alt+H` | Hide the island |
+| `Ctrl+Alt+T` | Click-through |
+
+"Like" has no shortcut until you give it one.
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `YTM_LANG` | `en` or `es`, to override the interface language |
+| `YTM_DIR` | Folder for settings and the browser profile (default `~\.ytm`) |
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Terminal player"] --> E["Engine"]
+    B["Floating island"] --> E
+    E -- "DevTools, on this PC only" --> C["Your browser,<br/>hidden, own profile"]
+    C --> D["music.youtube.com"]
+```
+
+ytm-island opens your browser in the background with a separate profile, loads YouTube Music and controls that page through the Chrome DevTools Protocol. The audio always comes from the official player, so your subscription, history and recommendations work as usual.
+
+| File | Role |
+| --- | --- |
+| [`src/Engine.cs`](src/Engine.cs) | Finds, starts, hides and talks to the browser |
+| [`src/bridge.js`](src/bridge.js) | Runs in the page: search, queue, lyrics, playback |
+| [`src/Program.cs`](src/Program.cs) | Commands and terminal player |
+| [`src/Mini.cs`](src/Mini.cs) | Floating island |
+| [`src/Lang.cs`](src/Lang.cs) | English and Spanish text |
+
+## Privacy and security
+
+- You sign in on Google's own page, in a regular browser window. ytm-island never sees your password.
+- Your session stays in the browser profile under `~\.ytm`. Treat that folder like any browser profile and do not share it.
+- There is no telemetry and no server. The app only talks to YouTube and its image hosts.
+- While music is open, the browser listens on a DevTools port reachable only from your own PC. Any program already running on your PC could use it to control that profile.
+
+## Limitations
+
+- It relies on how the YouTube Music page works today, so a change on YouTube's side can break features until they are updated.
+- It does not block ads. Without YouTube Premium you will hear them.
+- Synced lyrics depend on the song. Some have plain lyrics, and some have none.
+- Games in exclusive fullscreen draw over every other window, so the island may not be visible. Borderless windowed mode works best.
+- Some games, especially with anti-cheat or running as administrator, may not let global shortcuts through.
+
+## Uninstall
+
+1. Turn off **Settings → Start with Windows** if you enabled it, then run `ytm stop`.
+2. Delete `ytm.exe` and `ytmw.exe` from `~\.local\bin`.
+3. Delete `~\.ytm` to remove your settings and the signed-in profile.
+
+## Contributing
+
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE).
+
+ytm-island is an independent project, not affiliated with, endorsed by or sponsored by Google or YouTube. YouTube and YouTube Music are trademarks of Google LLC. Song titles and album art in the screenshots belong to their owners. You are responsible for using it in line with [YouTube's Terms of Service](https://www.youtube.com/t/terms).

@@ -1,0 +1,28 @@
+# Contributing
+
+Thanks for helping out.
+
+## Reporting a bug
+
+Open an issue with your Windows version, your browser, what you did and what happened. Please do not attach anything from `~\.ytm`: it contains your signed-in browser profile.
+
+## Building
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Destination .\bin -NoPath
+```
+
+To test without touching your own music or settings, use a separate data folder:
+
+```powershell
+$env:YTM_DIR = "$PWD\bin\data"
+.\bin\ytm.exe mini
+```
+
+## Good to know
+
+- The code targets the compiler that ships with Windows, which only supports **C# 5**: no `?.`, no `$""` strings, no expression-bodied members.
+- Please keep it free of dependencies.
+- Code, comments and commit messages are in English. Follow the surrounding style. The few Spanish names left (`parar`, `tarjeta`...) keep older commands and data files working.
+- Every visible string goes through `Lang.T("English", "Spanish")`. If you do not speak Spanish, repeat the English text and mention it in the pull request.
+- `bridge.js` depends on YouTube Music's page. Test changes both signed in and signed out when you can.
