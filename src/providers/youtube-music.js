@@ -51,11 +51,22 @@ window.__ytm = (() => {
 
   const idOf = x => (x.playlistPanelVideoRenderer || findNodes(x, 'playlistPanelVideoRenderer')[0] || {}).videoId;
   // After shuffling, selectedItemIndex is stale: trust the song that is actually playing.
+  // Each item knows whether it is the selected one. selectedItemIndex is only right until the queue is edited.
   function currentIndex() {
-    const q = store().getState().queue, id = (mp().getVideoData() || {}).video_id, i = q.selectedItemIndex;
+    const q = store().getState().queue, id = (mp().getVideoData() || {}).video_id;
+    const marked = q.items.findIndex(x => (x.playlistPanelVideoRenderer || findNodes(x, 'playlistPanelVideoRenderer')[0] || {}).selected);
+    const i = marked < 0 ? q.selectedItemIndex : marked;
     if (q.items[i] && idOf(q.items[i]) === id) return i;
     const j = q.items.findIndex(x => idOf(x) === id);
     return j < 0 ? i : j;
+  }
+
+  // Where that song is now: the queue may have changed since it was shown.
+  function findInQueue(i, id) {
+    const items = store().getState().queue.items;
+    if (id && (!items[i] || idOf(items[i]) !== id)) i = items.findIndex(x => idOf(x) === id);
+    if (i < 0 || i >= items.length) throw new Error(t('That song is no longer in the queue', 'Esa cancion ya no esta en la cola'));
+    return i;
   }
 
   function coverUrl() {
@@ -248,10 +259,24 @@ window.__ytm = (() => {
       return true;
     },
     jumpTo(i, id) {
-      const items = store().getState().queue.items;
-      if (id && (!items[i] || idOf(items[i]) !== id)) i = items.findIndex(x => idOf(x) === id); // the queue changed meanwhile
-      if (i < 0) throw new Error(t('That song is no longer in the queue', 'Esa cancion ya no esta en la cola'));
-      store().dispatch({ type: 'SET_INDEX', payload: i });
+      store().dispatch({ type: 'SET_INDEX', payload: findInQueue(i, id) });
+      return true;
+    },
+    // Removing the song that is playing moves on to the next one.
+    remove(i, id) {
+      const st = store();
+      i = findInQueue(i, id);
+      if (i === currentIndex()) {
+        if (i + 1 >= st.getState().queue.items.length) throw new Error(t('It is playing and nothing comes after it', 'Esta sonando y no hay otra despues'));
+        st.dispatch({ type: 'SET_INDEX', payload: i + 1 });
+      }
+      st.dispatch({ type: 'REMOVE_ITEM', payload: i });
+      return true;
+    },
+    move(from, to, id) {
+      const st = store(), i = findInQueue(from, id), last = st.getState().queue.items.length - 1;
+      to = Math.max(0, Math.min(last, to + i - from));
+      if (to !== i) st.dispatch({ type: 'MOVE_ITEM', payload: { fromIndex: i, toIndex: to } });
       return true;
     },
     // "Loading" (3) is not enough to know it is playing: if paused while starting, it stays in 3 but stopped.

@@ -121,21 +121,25 @@ static class Program
         "/        buscar canciones", "p        mis playlists", "g        canciones que me gustan", "c        cola de reproduccion",
         "enter    reproducir / abrir", "a        poner despues de la actual", "esc      volver", "",
         "espacio  pausa", "n  b     siguiente / anterior", "\u2190  \u2192     retroceder / adelantar 10 s", "+  -     volumen",
-        "l        me gusta", "s        mezclar la cola", "r        repetir", "",
+        "l        me gusta", "s        mezclar la cola", "r        repetir",
+        "x        quitar de la cola", "J  K     bajar / subir en la cola (o shift + flechas)", "",
         "m        tarjeta flotante", "i        iniciar sesion", "o        cerrar sesion", "d        cerrar la interfaz y dejar la musica sonando", "q        salir y parar la musica" } : new[] {
         "/        search songs", "p        my playlists", "g        liked songs", "c        queue",
         "enter    play / open", "a        play after the current song", "esc      back", "",
         "space    pause", "n  b     next / previous", "\u2190  \u2192     back / forward 10 s", "+  -     volume",
-        "l        like", "s        shuffle the queue", "r        repeat", "",
+        "l        like", "s        shuffle the queue", "r        repeat",
+        "x        remove from the queue", "J  K     move down / up in the queue (or shift + arrows)", "",
         "m        floating card", "i        sign in", "o        sign out", "d        close the interface, keep the music playing", "q        quit and stop the music" }; } }
 
     [STAThread]
     static int Main(string[] args)
     {
-        try { Console.OutputEncoding = new UTF8Encoding(false); } catch (IOException) { } // ytmw.exe has no console
+        bool hasConsole = true;
+        try { Console.OutputEncoding = new UTF8Encoding(false); } catch (IOException) { hasConsole = false; } // ytmw.exe
         var text = string.Join(" ", args).Trim();
         try
         {
+            if (text == "" && !hasConsole && Platform.HasIsland) text = "mini"; // ytmw.exe opened with a double click
             switch (text.ToLowerInvariant())
             {
                 case "login": Console.WriteLine(Platform.SignInHint); Music.Login(); break;
@@ -174,7 +178,7 @@ static class Program
         return 0;
     }
 
-    static string RootMessage(Exception e)
+    public static string RootMessage(Exception e)
     {
         while (e is AggregateException && e.InnerException != null) e = e.InnerException;
         return e is OperationCanceledException ? Lang.T("YouTube Music took too long to respond.", "YouTube Music tardo demasiado en responder.") : e.Message;
@@ -334,8 +338,12 @@ static class Program
             }
 
             int n = view.Items.Count, page = Math.Max(1, ViewHeight() - 8);
+            bool shift = (k.Modifiers & ConsoleModifiers.Shift) != 0;
+            if (shift && (k.Key == ConsoleKey.UpArrow || k.KeyChar == 'K')) { MoveSong(-1); return; }
+            if (shift && (k.Key == ConsoleKey.DownArrow || k.KeyChar == 'J')) { MoveSong(1); return; }
             switch (k.Key)
             {
+                case ConsoleKey.Delete: RemoveSong(); return;
                 case ConsoleKey.UpArrow: Advance(-1); return;
                 case ConsoleKey.DownArrow: Advance(1); return;
                 case ConsoleKey.PageUp: Advance(-page); return;
@@ -370,6 +378,7 @@ static class Program
                         else RunJob(null, () => { Music.Call("playNext", it.Id); Notify(Lang.T("Up next: ", "Sigue: ") + it.Title, 3); });
                     }
                     break;
+                case 'x': RemoveSong(); break;
                 case ' ': SendCommand("togglePause"); break;
                 case 'n': SendCommand("next"); break;
                 case 'b': SendCommand("previous"); break;
@@ -409,20 +418,61 @@ static class Program
         RunJob(null, () => { Music.Call("volume", v); File.WriteAllText(Music.VolumeFile, ((int)v).ToString()); var e = Music.Call("state"); lock (gate) { state = e; sinceState.Restart(); if (volumeShown == v) volumeShown = -1; } });
     }
 
-    static void Advance(int d) { view.SelectedRow = Math.Max(0, Math.Min(view.Items.Count - 1, view.SelectedRow + d)); }
+    static void Advance(int d)
+    {
+        if (view.Kind == "help") view.TopRow = Math.Max(0, Math.Min(HelpLines.Count() - ListRows(), view.TopRow + d)); // it may not fit
+        else view.SelectedRow = Math.Max(0, Math.Min(view.Items.Count - 1, view.SelectedRow + d));
+    }
+
+    // The list changes at once; the page confirms it right after.
+    static void RemoveSong()
+    {
+        if (view.Kind != "queue" || view.Items.Count == 0) return;
+        int i = view.SelectedRow; var it = view.Items[i];
+        var l = new List<Item>(view.Items); l.RemoveAt(i);
+        view.Items = l; view.SelectedRow = Math.Max(0, Math.Min(i, l.Count - 1));
+        EditQueue("remove", i, it.Id);
+    }
+
+    static void MoveSong(int d)
+    {
+        int i = view.SelectedRow, to = i + d;
+        if (view.Kind != "queue" || to < 0 || to >= view.Items.Count) return;
+        var it = view.Items[i];
+        var l = new List<Item>(view.Items); l.RemoveAt(i); l.Insert(to, it);
+        view.Items = l; view.SelectedRow = to;
+        EditQueue("move", i, to, it.Id);
+    }
+
+    static void EditQueue(string f, params object[] a)
+    {
+        RunJob(null, () => {
+            try { Music.Call(f, a); }
+            finally
+            {
+                if (jobs.Count == 0) // with several edits in a row, only the last one reads the queue again
+                {
+                    var e = Music.Call("state");
+                    lock (gate) { state = e; sinceState.Restart(); }
+                    RefreshQueue();
+                }
+            }
+        });
+    }
 
     static void PickItem()
     {
         if (view.Items.Count == 0) return;
         var v = view; var it = v.Items[v.SelectedRow]; int i = v.SelectedRow;
         if (v.Kind == "playlists") RunJob(Lang.T("Opening ", "Abriendo ") + it.Title + "...", () => OpenPlaylist(it.Id, it.Title));
-        else if (v.Kind == "queue") SendCommand("jumpTo", i);
+        else if (v.Kind == "queue") SendCommand("jumpTo", i, it.Id);
         else SendCommand("playSong", it.Id, v.PlaylistId);
     }
 
     // ---------- Drawing ----------
 
     static int ViewWidth() { return Math.Max(30, Console.WindowWidth); }
+    static int ListRows() { return ViewHeight() - 7; }
     static int ViewHeight() { return Math.Max(10, Console.WindowHeight); }
     static string[] previousLines = new string[0];
     static int lastWidth;
@@ -440,11 +490,11 @@ static class Program
             l.Add(" " + Brand + Bold + "ytm" + ResetCode + "  " + FitText(view.Title, w - 7 - pos.Length) + Muted + pos + ResetCode);
             l.Add("");
 
-            int rows = h - 7;
+            int rows = ListRows();
             if (view.Kind == "help")
                 {
                 var help = HelpLines.ToArray();
-                for (int i = 0; i < rows; i++) l.Add(i < help.Length ? "   " + FitText(help[i], w - 4) : "");
+                for (int i = 0; i < rows; i++) { int n = i + view.TopRow; l.Add(n < help.Length ? "   " + FitText(help[n], w - 4) : ""); }
             }
             else
             {
