@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
@@ -25,6 +24,7 @@ static class Music
     static Cdp cdp;
     static readonly object gate = new object();
     static string bridge;
+    static int bridgeHash; // the same in every process, unlike GetHashCode
     public static volatile bool OnlyIfOpen; // the mini window does not reopen what you closed on purpose
     public static readonly string VolumeFile = BrowserHost.DataPath(BrowserHost.Folder, "volume", "volumen");
 
@@ -43,11 +43,11 @@ static class Music
         {
             Connect();
             if (bridge == null)
-                using (var s = new StreamReader(typeof(Music).Assembly.GetManifestResourceStream("bridge.js"), Encoding.UTF8))
-                    bridge = s.ReadToEnd();
+                using (var s = new StreamReader(typeof(Music).Assembly.GetManifestResourceStream(Provider.Current.Bridge), Encoding.UTF8))
+                    { bridge = s.ReadToEnd(); foreach (char c in bridge) bridgeHash = bridgeHash * 31 + c; }
             // The page may still hold the bridge from another version of ytm.
             bool es = Lang.Es;
-            var version = "'" + bridge.GetHashCode() + (es ? "es" : "en") + "'";
+            var version = "'" + bridgeHash + (es ? "es" : "en") + "'";
             var js = "window.__ytm && __ytm.version === " + version + " ? __ytm." + f + "(" + string.Join(",", args.Select(Json.ToJson)) + ") : '__missing__'";
             var r = cdp.Eval(js, 20000);
             if (!Equals(r, "__missing__")) return r;
@@ -114,7 +114,10 @@ static class Program
     static double volumeShown = -1;
     static readonly BlockingCollection<Action> jobs = new BlockingCollection<Action>();
 
-    static string[] HelpLines { get { return Lang.Es ? new[] {
+    static string NoIsland { get { return Lang.T("The floating island is only available on Windows for now.", "La isla flotante por ahora solo esta en Windows."); } }
+
+    static IEnumerable<string> HelpLines { get { return AllHelpLines.Where(l => Platform.HasIsland || !l.StartsWith("m ")); } }
+    static string[] AllHelpLines { get { return Lang.Es ? new[] {
         "/        buscar canciones", "p        mis playlists", "g        canciones que me gustan", "c        cola de reproduccion",
         "enter    reproducir / abrir", "a        poner despues de la actual", "esc      volver", "",
         "espacio  pausa", "n  b     siguiente / anterior", "\u2190  \u2192     retroceder / adelantar 10 s", "+  -     volumen",
@@ -135,11 +138,11 @@ static class Program
         {
             switch (text.ToLowerInvariant())
             {
-                case "login": Console.WriteLine(Lang.T("Sign in in the window that opens, then close it.", "Inicia sesion en la ventana y cierrala al terminar.")); Music.Login(); break;
+                case "login": Console.WriteLine(Platform.SignInHint); Music.Login(); break;
                 case "logout": Music.Logout(); Console.WriteLine(Lang.T("Signed out on this PC. Your settings were kept.", "Sesion cerrada en esta PC. Tus ajustes se conservan.")); return 0;
-                case "mini": Mini.Launch(); return 0;
-                case "mini-window": Mini.RunCard(); return 0;
-                case "mini-startup": case "mini-inicio": Mini.RunCard(true); return 0; // the second name is in startup entries made by older versions
+                case "mini": if (!Platform.HasIsland) throw new Exception(NoIsland); Platform.OpenIsland(); return 0;
+                case "mini-window": Platform.RunIsland(false); return 0;
+                case "mini-startup": case "mini-inicio": Platform.RunIsland(true); return 0; // the second name is in startup entries made by older versions
                 case "stop": case "parar": BrowserHost.CloseBrowser(); return 0;
                 case "pause": case "pausa": return Control("togglePause");
                 case "next": case "siguiente": return Control("next");
@@ -150,9 +153,9 @@ static class Program
                     Console.WriteLine(Lang.T("Language: ", "Idioma: ") + Lang.Choice); return 0;
                 case "help": case "ayuda": case "-h": case "--help": case "/?":
                     Console.WriteLine(Lang.Es ? "ytm                      abrir la interfaz\nytm <cancion o artista>  buscar y reproducir\n" +
-                        "ytm mini                 ventana flotante para usar mientras juegas\nytm login                iniciar sesion\nytm logout               cerrar sesion en esta PC\nytm pausa | siguiente | anterior | parar\nytm idioma auto | en | es\n\nDentro de la interfaz:" :
+                        (Platform.HasIsland ? "ytm mini                 ventana flotante para usar mientras juegas\n" : "") + "ytm login                iniciar sesion\nytm logout               cerrar sesion en esta PC\nytm pausa | siguiente | anterior | parar\nytm idioma auto | en | es\n\nDentro de la interfaz:" :
                         "ytm                      open the interface\nytm <song or artist>     search and play\n" +
-                        "ytm mini                 floating card to use while you play games\nytm login                sign in\nytm logout               sign out on this PC\nytm pause | next | previous | stop\nytm language auto | en | es\n\nInside the interface:");
+                        (Platform.HasIsland ? "ytm mini                 floating card to use while you play games\n" : "") + "ytm login                sign in\nytm logout               sign out on this PC\nytm pause | next | previous | stop\nytm language auto | en | es\n\nInside the interface:");
                     foreach (var l in HelpLines) Console.WriteLine("  " + l);
                     return 0;
             }
@@ -165,7 +168,7 @@ static class Program
 
     static int Control(string command)
     {
-        if (!BrowserHost.IsOpen() && Mini.WakeFor(command)) return 0;
+        if (!BrowserHost.IsOpen() && Platform.WakeIsland(command)) return 0;
         if (!BrowserHost.IsOpen()) { Console.WriteLine(Lang.T("No music is open.", "No hay musica abierta.")); return 1; }
         Music.Call(command);
         return 0;
@@ -182,8 +185,8 @@ static class Program
     static void RunInterface(string initialQuery)
     {
         if (Console.IsOutputRedirected || Console.IsInputRedirected) throw new Exception(Lang.T("The interface needs a terminal.", "La interfaz necesita una terminal."));
-        EnableAnsi();
-        terminalOpen = new Mutex(false, TerminalMutex);
+        Platform.EnableAnsi();
+        Platform.MarkTerminalOpen();
         view = new View { Kind = "help", Title = Lang.T("Shortcuts", "Atajos") };
         Console.TreatControlCAsInput = true;
         WriteOut("\x1b[?1049h\x1b[?25l\x1b[2J");
@@ -212,17 +215,6 @@ static class Program
         if (stopOnExit) BrowserHost.CloseBrowser();
     }
     static bool stopOnExit;
-
-    // Exists while a terminal player is open. It needs the browser, so the island does not close it meanwhile.
-    static Mutex terminalOpen;
-    static readonly string TerminalMutex = "ytm terminal " + BrowserHost.Folder.Replace("\\", "/").ToLowerInvariant();
-    public static bool IsTerminalOpen()
-    {
-        Mutex m;
-        if (!Mutex.TryOpenExisting(TerminalMutex, out m)) return false;
-        m.Dispose();
-        return true;
-    }
 
     static void WorkerLoop()
     {
@@ -259,7 +251,7 @@ static class Program
                     changed = Json.Str(e, "id") != Json.Str(state, "id") || Json.Num(e, "queued") != Json.Num(state, "queued");
                     state = e; sinceState.Restart();
                 }
-                if (!windowHidden && Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) { BrowserHost.HideWindow(); windowHidden = true; }
+                if (!windowHidden && Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) { Platform.HideWindow(); windowHidden = true; }
                 if (changed) RefreshQueue();
             }
             catch (Exception ex) { windowHidden = false; Notify(RootMessage(ex), 4); }
@@ -362,7 +354,7 @@ static class Program
                 case '/': input = ""; break;
                 case '?': case 'h': ShowView(new View { Kind = "help", Title = Lang.T("Shortcuts", "Atajos") }); break;
                 case 'p': if (RequireSignIn()) RunJob(Lang.T("Loading playlists...", "Cargando playlists..."), OpenPlaylists); break;
-                case 'g': if (RequireSignIn()) RunJob(Lang.T("Loading...", "Cargando..."), () => OpenPlaylist("LM", Lang.T("Like", "Me gusta"))); break;
+                case 'g': if (RequireSignIn()) RunJob(Lang.T("Loading...", "Cargando..."), () => OpenPlaylist(Provider.Current.LikedPlaylist, Lang.T("Like", "Me gusta"))); break;
                 case 'c':
                     RunJob(null, () => {
                         var v = new View { Kind = "queue", Title = Lang.T("Queue", "Cola"), Items = Music.Items("queue") };
@@ -387,7 +379,7 @@ static class Program
                 case '+': case '=': Volume(5); break;
                 case '-': Volume(-5); break;
                 case 'i':
-                    RunJob(Lang.T("Sign in in the browser window, then close it.", "Inicia sesion en la ventana del navegador y cierrala al terminar."), () => {
+                    RunJob(Platform.SignInHint, () => {
                         windowHidden = false;
                         Music.Login();
                         var e = Music.Call("state");
@@ -401,7 +393,7 @@ static class Program
                     confirmingLogout = true;
                     message = Lang.T("Sign out on this PC? The music will stop. y = yes, any other key = no", "Cerrar sesion en esta PC? La musica se detendra. s = si, otra tecla = no"); messageUntil = DateTime.MaxValue;
                     break;
-                case 'm': Mini.Launch(); break;
+                case 'm': if (Platform.HasIsland) Platform.OpenIsland(); else Notify(NoIsland, 5); break;
                 case 'd': quit = true; break;
                 case 'q': stopOnExit = true; quit = true; break;
             }
@@ -450,7 +442,10 @@ static class Program
 
             int rows = h - 7;
             if (view.Kind == "help")
-                for (int i = 0; i < rows; i++) l.Add(i < HelpLines.Length ? "   " + FitText(HelpLines[i], w - 4) : "");
+                {
+                var help = HelpLines.ToArray();
+                for (int i = 0; i < rows; i++) l.Add(i < help.Length ? "   " + FitText(help[i], w - 4) : "");
+            }
             else
             {
                 if (view.SelectedRow < view.TopRow) view.TopRow = view.SelectedRow;
@@ -487,7 +482,7 @@ static class Program
             if (message != "" && DateTime.Now > messageUntil) message = "";
             if (input != null) l.Add(" " + Brand + "/" + ResetCode + " " + TakeLast(input, w - 6) + "\u2588");
             else if (message != "") l.Add(" " + FitText(message, w - 2));
-            else l.Add(Muted + " " + FitText(Lang.T("-/+ volume  m card  / search  p playlists  ? shortcuts  q quit", "-/+ volumen  m tarjeta  / buscar  p playlists  ? atajos  q salir"), w - 2) + ResetCode);
+            else l.Add(Muted + " " + FitText(Lang.T("-/+ volume  " + (Platform.HasIsland ? "m card  " : "") + "/ search  p playlists  ? shortcuts  q quit", "-/+ volumen  " + (Platform.HasIsland ? "m tarjeta  " : "") + "/ buscar  p playlists  ? atajos  q salir"), w - 2) + ResetCode);
         }
 
         var sb = new StringBuilder();
@@ -539,9 +534,4 @@ static class Program
         var b = Encoding.UTF8.GetBytes(s);
         output.Write(b, 0, b.Length); output.Flush();
     }
-
-    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
-    [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
-    [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint m);
-    static void EnableAnsi() { var h = GetStdHandle(-11); uint m; if (GetConsoleMode(h, out m)) SetConsoleMode(h, m | 4 | 8); }
 }

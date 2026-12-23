@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/dependencies-none-2ea44f" alt="No dependencies">
 </p>
 
-**ytm-island** is a small, unofficial YouTube Music client for Windows. Type `ytm` for a keyboard-driven terminal player, or `ytm mini` for a floating island that sits on top of your game and gets out of the way.
+**ytm-island** is a small, unofficial YouTube Music client. It is made for Windows, and its terminal player also runs on Linux and macOS. Type `ytm` for a keyboard-driven terminal player, or `ytm mini` for a floating island that sits on top of your game and gets out of the way.
 
 It plays through the official YouTube Music web player in your own browser, signed in with your own account. No API keys, and nothing to install besides the app itself.
 
@@ -74,6 +74,21 @@ You need Windows 10 or 11 and one of Brave, Chrome, Edge or Vivaldi. The build s
 
 You can also sign in from the island, in **Settings → Account**.
 
+### Linux and macOS
+
+Only the terminal player is available there, not the island. It is tested on Linux with Chrome; **macOS is experimental** and has not been tried on a real Mac yet.
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) to build it, and Chrome, Brave, Edge, Vivaldi or Chromium. On Linux, the Snap and Flatpak versions of the browser do not work.
+
+```sh
+./build.sh
+ytm login
+```
+
+The browser window appears for a few seconds when the music opens, and then stays minimized. Closing it stops the music. On macOS, after signing in, quit that browser with Cmd+Q.
+
+### About signing in
+
 Signing in is optional. Without an account you can still search and play, but not see your playlists or like songs.
 
 ## Usage
@@ -128,7 +143,9 @@ ytm-island opens your browser in the background with a separate profile, loads Y
 | File | Role |
 | --- | --- |
 | [`src/Engine.cs`](src/Engine.cs) | Finds, starts, hides and talks to the browser |
-| [`src/bridge.js`](src/bridge.js) | Runs in the page: search, queue, lyrics, playback |
+| [`src/Provider.cs`](src/Provider.cs) | Describes the music service |
+| [`src/providers/youtube-music.js`](src/providers/youtube-music.js) | Runs in the page: search, queue, lyrics, playback |
+| [`src/Platform.Windows.cs`](src/Platform.Windows.cs), [`src/Platform.Unix.cs`](src/Platform.Unix.cs) | What depends on each system |
 | [`src/Program.cs`](src/Program.cs) | Commands and terminal player |
 | [`src/Mini.cs`](src/Mini.cs) | Floating island |
 | [`src/Lang.cs`](src/Lang.cs) | English and Spanish text |

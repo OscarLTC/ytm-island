@@ -5,18 +5,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.WebSockets;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Web.Script.Serialization;
-using System.Windows.Forms;
-using Microsoft.Win32;
 
 static class Json
 {
-    static readonly JavaScriptSerializer S = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 500 };
-    public static string ToJson(object o) { return S.Serialize(o); }
-    public static object A(string s) { return S.DeserializeObject(s); }
+    public static string ToJson(object o) { return Platform.ToJson(o); }
+    public static object A(string s) { return Platform.ParseJson(s); }
 
     public static object Get(object o, string key)
     {
@@ -98,9 +93,9 @@ class Cdp : IDisposable
 
 static class BrowserHost
 {
-    public const string HomeUrl = "https://music.youtube.com/";
     public static readonly string Folder = DataFolder.Location;
-    static readonly string ProfileFolder = DataPath(Folder, "profile-" + BaseName(Exe()), "perfil-" + BaseName(Exe())); // one profile per browser
+    static readonly string Exe = Platform.FindBrowser();
+    public static readonly string ProfileFolder = DataPath(Folder, "profile-" + BaseName(Exe), "perfil-" + BaseName(Exe)); // one profile per browser
     static readonly string PortFile = Path.Combine(ProfileFolder, "DevToolsActivePort");
 
     // Path of a data file or folder. Older versions used Spanish names: rename them once, or keep the old one while it is in use.
@@ -117,53 +112,28 @@ static class BrowserHost
         return path;
     }
 
-    // The default browser, if it is Chromium based (the only ones that can be driven this way).
-    static string Exe()
-    {
-        const string https = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\";
-        foreach (var key in new[] { @"UserChoiceLatest\ProgId", "UserChoice" })
-            try
-            {
-                using (var k = Registry.CurrentUser.OpenSubKey(https + key))
-                using (var c = Registry.ClassesRoot.OpenSubKey(k.GetValue("ProgId") + @"\shell\open\command"))
-                {
-                    var exe = ((string)c.GetValue("")).Split('"')[1];
-                    if (Array.IndexOf(new[] { "brave", "chrome", "msedge", "vivaldi" }, BaseName(exe)) >= 0 && File.Exists(exe)) return exe;
-                }
-            }
-            catch { } // missing key or another format: try the next one
-        foreach (var root in new[] { "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA" })
-            foreach (var rel in new[] { @"BraveSoftware\Brave-Browser\Application\brave.exe", @"Google\Chrome\Application\chrome.exe", @"Microsoft\Edge\Application\msedge.exe" })
-            {
-                var b = Environment.GetEnvironmentVariable(root);
-                if (b != null && File.Exists(Path.Combine(b, rel))) return Path.Combine(b, rel);
-            }
-        throw new Exception(Lang.T("Brave, Chrome, Edge or Vivaldi is required.", "Necesito Brave, Chrome, Edge o Vivaldi."));
-    }
+    static string BaseName(string exe) { return Path.GetFileNameWithoutExtension(exe).ToLowerInvariant().Replace(' ', '-'); }
 
-    static string BaseName(string exe) { return Path.GetFileNameWithoutExtension(exe).ToLowerInvariant(); }
-    static Process Launch(string extra, bool minimized)
+    static Process Launch(bool visible, params string[] extra)
     {
+        if (Exe == null) throw new Exception(Platform.NoBrowser);
         Directory.CreateDirectory(ProfileFolder);
         // Without this Brave reopens old tabs and they pile up. The sign-in is not stored here.
-        try { Directory.Delete(Path.Combine(ProfileFolder, @"Default\Sessions"), true); } catch { }
-        var args = "--user-data-dir=\"" + ProfileFolder + "\" --no-first-run --no-default-browser-check --disable-sync " +
-                   "--disable-background-mode --hide-crash-restore-bubble " + extra;
-        // UseShellExecute keeps the browser from inheriting the console and printing logs over the interface.
-        return Process.Start(new ProcessStartInfo(Exe(), args) { UseShellExecute = true,
-            WindowStyle = minimized ? ProcessWindowStyle.Minimized : ProcessWindowStyle.Normal }); // minimized does not steal focus from the game
+        try { Directory.Delete(Path.Combine(ProfileFolder, "Default", "Sessions"), true); } catch { }
+        var args = new List<string> { "--user-data-dir=" + ProfileFolder, "--no-first-run", "--no-default-browser-check", "--disable-sync",
+            "--disable-background-mode", "--hide-crash-restore-bubble" };
+        args.AddRange(extra);
+        return Platform.StartBrowser(Exe, args, visible);
     }
 
     // Regular window, no remote control: the sign-in is only between the user and Google.
     public static void Login()
     {
         CloseBrowser();
-        var a = Screen.PrimaryScreen.WorkingArea;
-        int w = Math.Min(1000, a.Width), h = Math.Min(760, a.Height), x = a.X + (a.Width - w) / 2, y = a.Y + (a.Height - h) / 2;
-        using (var p = Launch("--disable-features=msImplicitSignin --window-position=" + x + "," + y + " --window-size=" + w + "," + h + " --new-window " + HomeUrl, false))
+        var r = Platform.SignInWindow();
+        using (var p = Launch(true, "--disable-features=msImplicitSignin", "--window-position=" + r[0] + "," + r[1], "--window-size=" + r[2] + "," + r[3], "--new-window", Provider.Current.HomeUrl))
         {
-            // The profile remembers the player's off-screen position: if it shows up there, center it.
-            for (int i = 0; i < 50 && !p.HasExited && !CenterWindow(p.Id, x, y, w, h); i++) Thread.Sleep(100);
+            Platform.ShowSignIn(p, r);
             p.WaitForExit();
         }
     }
@@ -175,7 +145,7 @@ static class BrowserHost
         string old = ProfileFolder + ".old";
         DeleteFolder(old); // left over if an earlier attempt was cut short
         if (!Directory.Exists(ProfileFolder)) return;
-        if (!Retry(() => { CloseBrowser(); Directory.Move(ProfileFolder, old); }))
+        if (!Retry(() => { CloseBrowser(); if (Platform.IsInUse(ProfileFolder)) throw new IOException(); Directory.Move(ProfileFolder, old); }))
             throw new Exception(Lang.T("Could not sign out: the browser is still in use. If the sign-in window is open, close it.", "No se pudo cerrar sesion: el navegador sigue en uso. Si quedo abierta la ventana de login, cierrala."));
         DeleteFolder(old);
     }
@@ -214,7 +184,7 @@ static class BrowserHost
         {
             if (!File.Exists(PortFile)) return null;
             foreach (var t in Json.AsArray(Json.A(Http("/json/list", 1500))))
-                if (Json.Str(t, "type") == "page" && Json.Str(t, "url").StartsWith(HomeUrl))
+                if (Json.Str(t, "type") == "page" && Json.Str(t, "url").StartsWith(Provider.Current.HomeUrl))
                     return new Cdp(Json.Str(t, "webSocketDebuggerUrl"));
         }
         catch { }
@@ -230,30 +200,33 @@ static class BrowserHost
         CloseBrowser();
         try { File.Delete(PortFile); } catch { }
         // The page is never seen: without the GPU it takes about 90 MB less, and no more CPU.
-        var p = Launch("--disable-gpu --disable-features=msImplicitSignin,SpareRendererForSitePerProcess --remote-debugging-port=0 --autoplay-policy=no-user-gesture-required " +
-            "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " +
-            "--window-position=-32000,-32000 --window-size=1200,800 --no-startup-window", true);
-        var clock = Stopwatch.StartNew(); bool movedAside = false, created = false;
+        var args = new List<string> { "--disable-gpu", "--disable-features=msImplicitSignin,SpareRendererForSitePerProcess", "--remote-debugging-port=0",
+            "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows", "--window-size=1200,800" };
+        args.AddRange(Platform.HiddenArgs);
+        var p = Launch(false, args.ToArray());
+        var clock = Stopwatch.StartNew(); bool movedAside = false, created = Platform.WindowOptions == null;
         while (clock.ElapsedMilliseconds < 25000)
         {
-            if (!movedAside) movedAside = MoveAside(p.Id);
+            if (!movedAside) movedAside = Platform.MoveAside(p.Id);
             if (!created) created = CreateHiddenWindow();
             if (c == null) c = Connect();
-            if (c != null && (movedAside || clock.ElapsedMilliseconds > 8000)) { WaitForPage(c); return c; }
+            if (c != null && (movedAside || clock.ElapsedMilliseconds > 8000)) { WaitForPage(c); Platform.PageReady(c); return c; }
             Thread.Sleep(40);
         }
         throw new Exception(Lang.T("The browser did not start. If the sign-in window is still open, close it.", "El navegador no arranco. Si quedo abierta la ventana de login, cierrala."));
     }
 
-    // Asking for a "background" window keeps the browser from taking focus from the game at startup.
     static bool CreateHiddenWindow()
     {
         try
         {
             if (!File.Exists(PortFile)) return false;
             using (var b = new Cdp(Json.Str(Json.A(Http("/json/version", 1000)), "webSocketDebuggerUrl")))
-                b.Call("Target.createTarget", new Dictionary<string, object> { { "url", HomeUrl }, { "newWindow", true }, { "background", true },
-                    { "left", -32000 }, { "top", -32000 }, { "width", 1200 }, { "height", 800 } }, 5000);
+            {
+                var what = new Dictionary<string, object>(Platform.WindowOptions) { { "url", Provider.Current.HomeUrl }, { "newWindow", true } };
+                b.Call("Target.createTarget", what, 5000);
+            }
             return true;
         }
         catch { return false; }
@@ -265,12 +238,12 @@ static class BrowserHost
         {
             try
             {
-                if (Equals(c.Eval("(()=>{const a=document.querySelector('ytmusic-app');return !!(a&&a.networkManager&&document.getElementById('movie_player')&&document.querySelector('ytmusic-player-queue'))})()", 5000), true)) return;
+                if (Equals(c.Eval(Provider.Current.ReadyCheck, 5000), true)) return;
             }
             catch { } // the context does not exist yet while the page loads
             Thread.Sleep(100);
         }
-        throw new Exception(Lang.T("YouTube Music did not finish loading.", "YouTube Music no termino de cargar."));
+        throw new Exception(Lang.T(Provider.Current.Name + " did not finish loading.", Provider.Current.Name + " no termino de cargar."));
     }
 
     public static void CloseBrowser()
@@ -284,69 +257,7 @@ static class BrowserHost
             for (int i = 0; i < 50; i++) { Thread.Sleep(100); Http("/json/version", 500); }
         }
         catch { }
+        for (int i = 0; i < 50 && File.Exists(PortFile) && Platform.IsInUse(ProfileFolder); i++) Thread.Sleep(100);
         try { File.Delete(PortFile); } catch { }
-    }
-
-    delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
-
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr z, int x, int y, int w, int a, uint f);
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetLong(IntPtr h, int i);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
-    static readonly string WindowFile = DataPath(ProfileFolder, "ytm-window", "ytm-ventana");
-
-    // Chromium does not load audio in a page that was never visible. So the window starts
-    // "visible" but off-screen and without a taskbar button.
-    static bool MoveAside(int pid)
-    {
-        bool anyOf = false;
-        EnumWindows((h, l) =>
-        {
-            uint p; GetWindowThreadProcessId(h, out p);
-            if (p == pid && IsWindowVisible(h))
-            {
-                ShowWindow(h, 0);
-                long ex = GetLong(h, -20).ToInt64();
-                SetLong(h, -20, new IntPtr((ex | 0x80) & ~0x40000L)); // TOOLWINDOW, no APPWINDOW
-                SetWindowPos(h, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);
-                ShowWindow(h, 4); // show without stealing focus
-                SetWindowPos(h, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);
-                File.WriteAllText(WindowFile, h.ToInt64().ToString());
-                anyOf = true;
-            }
-            return true;
-        }, IntPtr.Zero);
-        return anyOf;
-    }
-
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, int[] r);
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-
-    static bool CenterWindow(int pid, int x, int y, int w, int tall)
-    {
-        bool anyOf = false;
-        EnumWindows((h, l) =>
-        {
-            uint p; GetWindowThreadProcessId(h, out p);
-            if (p != pid || !IsWindowVisible(h)) return true;
-            var r = new int[4]; GetWindowRect(h, r);
-            if (r[2] - r[0] < 200) return true; // helper windows
-            var centered = new System.Drawing.Point((r[0] + r[2]) / 2, (r[1] + r[3]) / 2);
-            if (!Screen.PrimaryScreen.WorkingArea.Contains(centered)) SetWindowPos(h, IntPtr.Zero, x, y, w, tall, 0x0004);
-            SetForegroundWindow(h);
-            anyOf = true;
-            return true;
-        }, IntPtr.Zero);
-        return anyOf;
-    }
-
-    // After the first playback it can be fully hidden, and stops using the GPU.
-    public static void HideWindow()
-    {
-        try { ShowWindow(new IntPtr(long.Parse(File.ReadAllText(WindowFile))), 0); File.Delete(WindowFile); }
-        catch { }
     }
 }

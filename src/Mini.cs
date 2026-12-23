@@ -1755,11 +1755,11 @@ class Mini : Form
                 if (session >= 0 && session != now) { ForgetAccount(); changes = true; }
                 session = now;
                 if (notice != null) { notice = null; changes = true; }
-                if (Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) BrowserHost.HideWindow();
+                if (Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) Platform.HideWindow();
                 if (!Json.Bool(e, "ad") && (lyricsInPill || panel && viewKind == "lyrics")) RequestLyrics(Json.Str(e, "id"));
                 if (changes) Redraw();
                 long t = uptime.ElapsedMilliseconds;
-                if (IsPlaying() || pending != null || Program.IsTerminalOpen()) lastPlaying = t;
+                if (IsPlaying() || pending != null || Platform.IsTerminalOpen()) lastPlaying = t;
                 if (restWhenPaused && t - Math.Max(lastPlaying, lastMove) > RestAfter) { lastPlaying = t; jobs.Add(Rest); }
             }
             catch { if (resting != null) continue; if (state != null) { ForgetAccount(); session = -1; } state = null; playingWanted = -1; notice = Lang.T("Music is closed", "Musica cerrada"); Redraw(); Thread.Sleep(1000); }
@@ -1779,7 +1779,7 @@ class Mini : Form
         {
             Uri u;
             if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" ||
-                !(u.Host.EndsWith(".googleusercontent.com") || u.Host.EndsWith(".ytimg.com") || u.Host.EndsWith(".ggpht.com"))) return;
+                !Array.Exists(Provider.Current.ImageHosts, h => u.Host.EndsWith(h))) return;
             try
             {
                 using (var w = new WebClient { Proxy = null })

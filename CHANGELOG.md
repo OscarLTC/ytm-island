@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0 - unreleased
+
+- The terminal player now runs on Linux and, still experimental, on macOS. Build it with `./build.sh`. The floating island is only for Windows for now
+- Everything specific to YouTube Music is now in one place, `src/Provider.cs` and `src/providers`, so other services can be added later
+
 ## 1.3.0 - 2026-12-23
 
 - The hidden browser no longer uses the GPU: about 80 to 100 MB less memory, with the same CPU use

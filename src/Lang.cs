@@ -1,14 +1,13 @@
-// Interface language. By default it follows Windows: Spanish when Windows is in Spanish, English otherwise.
+// Interface language. By default it follows the system: Spanish when the system is in Spanish, English otherwise.
 // The choice is kept in the "language" file, shared by the card and the terminal. YTM_LANG=en or es overrides it.
 using System;
-using System.Globalization;
 using System.IO;
 using System.Reflection;
 
 [assembly: AssemblyTitle("ytm-island")]
 [assembly: AssemblyProduct("ytm-island")]
 [assembly: AssemblyDescription("YouTube Music from your terminal, with a floating island for gaming")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
 
 static class DataFolder
 {
@@ -54,5 +53,5 @@ static class Lang
         return Array.IndexOf(Choices, language) >= 0 ? language : null;
     }
 
-    static bool IsSpanish(string language) { return (language == "auto" ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : language) == "es"; }
+    static bool IsSpanish(string language) { return (language == "auto" ? Platform.SystemLanguage : language) == "es"; }
 }
