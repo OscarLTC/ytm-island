@@ -73,7 +73,7 @@ window.__ytm = (() => {
       return {
         signedIn: !!ytcfg.get('LOGGED_IN'), id: v.video_id || '', title: v.title || '', artist: v.author || '',
         img: coverUrl(),
-        playing: p.getPlayerState() === 1 || (p.classList.contains('ad-showing') && p.getAdState() === 1), loading: p.getPlayerState() === 3,
+        playing: p.getPlayerState() === 1 || (p.classList.contains('ad-showing') && !!$('video') && !$('video').paused), loading: p.getPlayerState() === 3,
         t: p.getCurrentTime() || 0, d: p.getDuration() || 0, vol: p.getVolume(),
         ad: p.classList.contains('ad-showing'),
         liked: like ? like.getAttribute('like-status') === 'LIKE' : (likeButton() || document.body).getAttribute('aria-pressed') === 'true',
@@ -193,6 +193,36 @@ window.__ytm = (() => {
       const r = await api('/playlist/create', { title: title, privacyStatus: 'PRIVATE', videoIds: [id] });
       if (!r || !r.playlistId) throw new Error(t('YouTube did not create it', 'YouTube no la creo'));
       return r.playlistId;
+    },
+    // What is needed to continue later in a new browser. Long queues keep the part around the current song.
+    snapshot() {
+      const q = store().getState().queue, i = currentIndex(), from = Math.max(0, i - 50);
+      return { id: (mp().getVideoData() || {}).video_id || '', t: Math.floor(mp().getCurrentTime() || 0), repeat: q.repeatMode || 'NONE', index: i - from,
+        ids: q.items.slice(from, i + 150).map(idOf).filter(Boolean) };
+    },
+    // Loads a snapshot, paused and without a sound.
+    async restore(s) {
+      if (!s.id) return true;
+      const p = mp(), st = store(), Q = () => st.getState().queue, pause = ms => new Promise(r => setTimeout(r, ms)), wasMuted = p.isMuted();
+      p.mute();
+      try {
+        $('ytmusic-app').dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: { watchEndpoint: { videoId: s.id, startTimeSeconds: s.t } } } }));
+        for (let i = 0; i < 80 && !((p.getVideoData() || {}).video_id === s.id && Q().items.some(x => idOf(x) === s.id) && !$('video').paused); i++) await pause(100);
+        if ((p.getVideoData() || {}).video_id !== s.id) throw new Error(t('Could not resume the song', 'No se pudo retomar la cancion'));
+        p.pauseVideo();
+        const before = s.ids.slice(0, s.index), after = s.ids.slice(s.index + 1);
+        const load = async ids => ids.length ? ((await api('/music/get_queue', { videoIds: ids })).queueDatas || []).map(x => x.content).filter(Boolean) : [];
+        const [a, b] = await Promise.all([load(before), load(after)]);
+        const add = (items, index) => items.length && st.dispatch({ type: 'ADD_ITEMS', payload: { nextQueueItemId: Q().nextQueueItemId, index, items, shuffleEnabled: false, shouldAssignIds: true } });
+        const now = Q().items.findIndex(x => idOf(x) === s.id);
+        for (let k = Q().items.length - 1; k >= 0; k--) if (k !== now) st.dispatch({ type: 'REMOVE_ITEM', payload: k });
+        add(b, 1); add(a, 0);
+        for (let i = 0; i < 3 && (Q().repeatMode || 'NONE') !== s.repeat; i++) { this.toggleRepeat(); await pause(100); }
+      } finally {
+        p.pauseVideo();
+        if (!wasMuted) p.unMute();
+      }
+      return true;
     },
     stop() { mp().pauseVideo(); return true; },
     seek(s) { const p = mp(); p.seekTo(Math.max(0, Math.min(p.getDuration() - 1, s)), true); return true; },

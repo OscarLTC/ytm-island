@@ -137,9 +137,15 @@ class Mini : Form
 
     Rectangle[] buttons;
     readonly Rectangle[] settingBars = new Rectangle[3], modeAreas = new Rectangle[3];
-    Rectangle lyricsSwitch, startupSwitch;
+    Rectangle lyricsSwitch, startupSwitch, restSwitch;
     readonly Rectangle[] languageAreas = new Rectangle[3];
     readonly List<Tuple<ToolStripMenuItem, string, string>> menuTexts = new List<Tuple<ToolStripMenuItem, string, string>>(); // item, English, Spanish
+
+    // Rest: after a while paused the browser is closed, and it comes back with the same song and queue.
+    const int RestAfter = 10 * 60000;
+    volatile object resting;             // what to load when it wakes up, or null
+    bool restWhenPaused = true;
+    long lastPlaying;
 
     // Account
     volatile int session = -1;           // -1 not known yet, 0 signed out, 1 signed in
@@ -387,7 +393,7 @@ class Mini : Form
         for (int i = 0; i < 10; i++) shortcutRows[i] = R(8, 117 + i * 29, 504, 28);
         for (int i = 0; i < 6; i++) themeTiles[i] = R(16 + i % 3 * 166, 146 + i / 3 * 80, 158, 72);
         for (int i = 0; i < 8; i++) accentChips[i] = R(18 + i * 42, 348, 28, 28);
-        gearArea = R(484, 123, 24, 24); resetArea = R(416, 86, 92, 26); miniScreen = R(156, 218, 178, 72); lyricsSwitch = R(156, 364, 40, 22); startupSwitch = R(156, 396, 40, 22);
+        gearArea = R(484, 123, 24, 24); resetArea = R(416, 86, 92, 26); miniScreen = R(156, 218, 178, 72); lyricsSwitch = R(156, 364, 40, 22); startupSwitch = R(156, 396, 40, 22); restSwitch = R(464, 396, 40, 22);
         for (int i = 0; i < 3; i++) { modeAreas[i] = R(156 + i * 84, 299, 80, 26); languageAreas[i] = R(156 + i * 84, 331, 80, 26); }
         for (int i = 0; i < 3; i++) settingBars[i] = R(156, 116 + i * 33, 266, 26);
 
@@ -436,6 +442,14 @@ class Mini : Form
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x0021) { m.Result = new IntPtr(3); return; } // MOUSEACTIVATE: handle the click without activating
+        if (m.Msg == WakeMessage) // from "ytm pause" and the like
+        {
+            if (resting == null) return;
+            int w = m.WParam.ToInt32();
+            if (w == 0) TogglePause(); else SkipTrack(w == 1 ? "next" : "previous");
+            m.Result = new IntPtr(1);
+            return;
+        }
         if (m.Msg == 0x0312)
             switch (m.WParam.ToInt32())
             {
@@ -523,12 +537,13 @@ class Mini : Form
             sizePercent = Clamp(0, int.Parse(p[3])); position = Math.Max(0, Math.Min(5, int.Parse(p[4]))); edgeDistance = Clamp(1, int.Parse(p[5]));
             lyricsInPill = p[6] == "1"; gameMode = Math.Max(0, Math.Min(2, int.Parse(p[7])));
             theme = Math.Max(0, Math.Min(5, int.Parse(p[8]))); fixedAccent = Math.Max(0, Math.Min(7, int.Parse(p[9])));
+            restWhenPaused = p.Length < 11 || p[10] == "1";
         }
         catch { } // first run, or a file from an older version
         mPin.Checked = pinned; mTopmost.Checked = topmost;
     }
 
-    void SaveSettings() { try { File.WriteAllText(SettingsFile, (pinned ? 1 : 0) + "," + (topmost ? 1 : 0) + "," + opacity + "," + sizePercent + "," + position + "," + edgeDistance + "," + (lyricsInPill ? 1 : 0) + "," + gameMode + "," + theme + "," + fixedAccent); } catch { } }
+    void SaveSettings() { try { File.WriteAllText(SettingsFile, (pinned ? 1 : 0) + "," + (topmost ? 1 : 0) + "," + opacity + "," + sizePercent + "," + position + "," + edgeDistance + "," + (lyricsInPill ? 1 : 0) + "," + gameMode + "," + theme + "," + fixedAccent + "," + (restWhenPaused ? 1 : 0)); } catch { } }
 
     // ---------- Frame pacing ----------
 
@@ -984,9 +999,11 @@ class Mini : Form
 
     void SignIn()
     {
+        resting = null; // no need to wake the browser just to close it
         AccountJob(Lang.T("Sign in in the window, then close it", "Inicia sesi\u00f3n en la ventana y ci\u00e9rrala al terminar"), () =>
         {
-            state = null; notice = Lang.T("Signing in...", "Iniciando sesi\u00f3n...");
+            notice = Lang.T("Signing in...", "Iniciando sesi\u00f3n...");
+            state = null;
             Music.Login();
             WithMusic(() => CheckSession());
             notice = null;
@@ -998,6 +1015,7 @@ class Mini : Form
 
     void SignOut()
     {
+        resting = null; // no need to wake the browser just to close it
         AccountJob(Lang.T("Signing out...", "Cerrando sesi\u00f3n..."), () =>
         {
             Music.Logout();
@@ -1076,7 +1094,7 @@ class Mini : Form
     static int Clamp(int i, int v) { return Math.Max(Minimum[i], Math.Min(Maximum[i], v)); }
     int SettingValue(int i) { return i == dragging ? dragValue : i == 0 ? sizePercent : i == 1 ? edgeDistance : opacity; }
 
-    // What is under the mouse: 0-2 sliders, 3 back, 4 reset, 5 lyrics, 6-8 game mode, 9 start with Windows, 10-15 spots on the mini screen, 30-32 pages, 40-45 themes, 50-57 accents, 60-69 shortcuts, 80-81 account.
+    // What is under the mouse: 0-2 sliders, 3 back, 4 reset, 5 lyrics, 6-8 game mode, 9 start with Windows, 10-15 spots on the mini screen, 16 rest, 30-32 pages, 40-45 themes, 50-57 accents, 60-69 shortcuts, 80-81 account.
     int SettingAt(Point p)
     {
         if (page != AccountPage && resetArea.Contains(p)) return 4;
@@ -1100,7 +1118,8 @@ class Mini : Form
         }
         for (int i = 0; i < 3; i++) if (Rectangle.Inflate(settingBars[i], E(10), E(4)).Contains(p)) return i;
         if (R(8, 359, 420, 31).Contains(p)) return 5;
-        if (R(8, 391, 420, 31).Contains(p)) return 9;
+        if (R(8, 391, 212, 31).Contains(p)) return 9;
+        if (R(232, 391, 280, 31).Contains(p)) return 16;
         for (int i = 0; i < 3; i++) { if (modeAreas[i].Contains(p)) return 6 + i; if (languageAreas[i].Contains(p)) return 20 + i; }
         if (!miniScreen.Contains(p)) return -1;
         return 10 + Math.Min(2, (p.X - miniScreen.X) * 3 / miniScreen.Width) + (p.Y - miniScreen.Y > miniScreen.Height / 2 ? 3 : 0);
@@ -1115,7 +1134,7 @@ class Mini : Form
         else if (a == 4 && page == 2) { DefaultShortcuts(); SaveShortcuts(); RegisterShortcuts(); NotifyPanel(Lang.T("Default shortcuts restored", "Atajos originales")); }
         else if (a == 4)
         {
-            sizePercent = 100; edgeDistance = 8; opacity = 100; lyricsInPill = false; gameMode = 1; theme = fixedAccent = 0;
+            sizePercent = 100; edgeDistance = 8; opacity = 100; lyricsInPill = false; restWhenPaused = true; gameMode = 1; theme = fixedAccent = 0;
             UpdateLayout(); MoveIsland(1);
         }
         else if (a == 5) { lyricsInPill = !lyricsInPill; SaveSettings(); Redraw(); }
@@ -1128,6 +1147,7 @@ class Mini : Form
         else if (a == 30 + AccountPage) OpenAccount();
         else if (a >= 30) { page = a - 30; Redraw(); }
         else if (a >= 20) { try { Lang.Choose(Lang.Choices[a - 20]); } catch (Exception) { NotifyPanel(Lang.T("Could not save it", "No se pudo guardar")); } ApplyLanguage(); }
+        else if (a == 16) { restWhenPaused = !restWhenPaused; SaveSettings(); Redraw(); }
         else if (a >= 10) MoveIsland(a - 10);
         else if (a >= 0) { dragging = a; DragTo(p.X); }
     }
@@ -1192,6 +1212,7 @@ class Mini : Form
         DrawChoice(g, languageAreas, Lang.T("Language", "Idioma"), LanguageNames, Array.IndexOf(Lang.Choices, Lang.Choice), hoveredSetting - 20);
         DrawSwitch(g, lyricsSwitch, Lang.T("Lyrics in the pill", "Letra en la pastilla"), lyricsInPill, hoveredSetting == 5, accent);
         DrawSwitch(g, startupSwitch, Lang.T("Start with Windows", "Iniciar con Windows"), startsWithWindows, hoveredSetting == 9, accent);
+        DrawSwitch(g, restSwitch, Lang.T("Free memory when paused", "Liberar memoria en pausa"), restWhenPaused, hoveredSetting == 16, accent, 240);
     }
 
     void DrawChoice(Graphics g, Rectangle[] areas, string name, string[] options, int chosen, int hovered)
@@ -1217,9 +1238,9 @@ class Mini : Form
         Redraw();
     }
 
-    void DrawSwitch(Graphics g, Rectangle r, string name, bool enable, bool hovered, Color accent)
+    void DrawSwitch(Graphics g, Rectangle r, string name, bool enable, bool hovered, Color accent, int labelX = 16)
     {
-        DrawText(g, name, fSmall, Foreground, new Rectangle(E(16), r.Y, E(134), r.Height), StringAlignment.Near);
+        DrawText(g, name, fSmall, Foreground, new Rectangle(E(labelX), r.Y, r.X - E(labelX + 6), r.Height), StringAlignment.Near);
         using (var b = new SolidBrush(enable ? accent : Color.FromArgb(hovered ? 70 : 54, Foreground))) using (var p = RoundedRect(r, r.Height / 2f)) g.FillPath(b, p);
         int knob = E(16), gap = (r.Height - knob) / 2;
         Icons.Disc(g, new RectangleF(enable ? r.Right - gap - knob : r.X + gap, r.Y + gap, knob, knob), enable ? TargetBackdrop : Foreground);
@@ -1672,11 +1693,41 @@ class Mini : Form
     // The card does not reopen the music on its own, only when the user asks for something.
     static void WithMusic(Action a) { Music.OnlyIfOpen = false; try { a(); } finally { Music.OnlyIfOpen = true; } }
 
+    // The card keeps showing the song. Anything the user asks for goes through the worker, which wakes it up first.
+    void Rest()
+    {
+        var s = Music.Call("snapshot");
+        if (IsPlaying() || Json.Bool(Music.Call("state"), "playing")) return;
+        resting = s;
+        Music.Close();
+    }
+
+    void WakeUp()
+    {
+        var s = resting;
+        notice = Lang.T("Opening...", "Abriendo..."); Redraw();
+        try { WithMusic(() => { resting = null; Music.Call("restore", s); state = Music.Call("state"); }); }
+        catch (Exception) { state = null; playingWanted = -1; throw; }
+        finally { sinceState.Restart(); lastPlaying = uptime.ElapsedMilliseconds; }
+        if (playingWanted >= 0) Interlocked.Exchange(ref playingUntil, uptime.ElapsedMilliseconds + 4000);
+        notice = null;
+    }
+
+    const int WakeMessage = 0x8001;
+    static readonly string[] WakeCommands = { "togglePause", "next", "previous" };
+
+    // Passes a terminal command to an island whose browser is resting. False if there is none.
+    public static bool WakeFor(string command)
+    {
+        var h = FindWindow(null, Title); IntPtr answer;
+        return h != IntPtr.Zero && SendMessageTimeout(h, WakeMessage, new IntPtr(Array.IndexOf(WakeCommands, command)), IntPtr.Zero, 2, 2000, out answer) != IntPtr.Zero && answer == new IntPtr(1);
+    }
+
     void WorkerLoop()
     {
         foreach (var t in jobs.GetConsumingEnumerable())
         {
-            try { t(); } catch (Exception e) { notice = state == null ? Lang.T("Music is closed", "Musica cerrada") : e.Message; }
+            try { if (resting != null) WakeUp(); t(); } catch (Exception e) { notice = state == null ? Lang.T("Music is closed", "Musica cerrada") : e.Message; }
             Redraw();
         }
     }
@@ -1688,6 +1739,11 @@ class Mini : Form
             Thread.Sleep(400);
             if (Lang.Reload() && IsHandleCreated) BeginInvoke((Action)ApplyLanguage); // changed from the terminal
             if (!Music.OnlyIfOpen) continue; // still opening
+            if (resting != null)
+            {
+                if (BrowserHost.IsOpen() && Music.OnlyIfOpen) resting = null; // opened from the terminal
+                else continue;
+            }
             try
             {
                 var e = Music.Call("state");
@@ -1702,8 +1758,11 @@ class Mini : Form
                 if (Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) BrowserHost.HideWindow();
                 if (!Json.Bool(e, "ad") && (lyricsInPill || panel && viewKind == "lyrics")) RequestLyrics(Json.Str(e, "id"));
                 if (changes) Redraw();
+                long t = uptime.ElapsedMilliseconds;
+                if (IsPlaying() || pending != null || Program.IsTerminalOpen()) lastPlaying = t;
+                if (restWhenPaused && t - Math.Max(lastPlaying, lastMove) > RestAfter) { lastPlaying = t; jobs.Add(Rest); }
             }
-            catch { if (state != null) { ForgetAccount(); session = -1; } state = null; playingWanted = -1; notice = Lang.T("Music is closed", "Musica cerrada"); Redraw(); Thread.Sleep(1000); }
+            catch { if (resting != null) continue; if (state != null) { ForgetAccount(); session = -1; } state = null; playingWanted = -1; notice = Lang.T("Music is closed", "Musica cerrada"); Redraw(); Thread.Sleep(1000); }
         }
     }
 
@@ -2223,6 +2282,7 @@ class Mini : Form
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BlendFunction { public byte Operation, Flags, Alpha, Format; }
     [StructLayout(LayoutKind.Sequential)] struct BitmapInfo { public int StructSize, BitmapWidth, BitmapHeight; public short Planes, Bits; public int Comp, ImageSize, X, Y, ColorsUsed, Important, Color; }
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point pos, ref Size dim, IntPtr src, ref Point origin, int key, ref BlendFunction m, int flags);
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);

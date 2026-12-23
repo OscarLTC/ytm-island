@@ -31,6 +31,7 @@ It plays through the official YouTube Music web player in your own browser, sign
 - Six themes, including one that follows the album art, plus eight accent options
 - Adjustable size, opacity and position, and global shortcuts you can change
 - Can start with Windows
+- Frees the browser's memory after 10 minutes paused, and picks up where you left off
 
 **Terminal player**
 
@@ -142,6 +143,7 @@ ytm-island opens your browser in the background with a separate profile, loads Y
 
 ## Limitations
 
+- YouTube Music only plays inside a browser, and that is most of the memory in use: around 300 MB while playing. The island itself takes about 20 MB.
 - It relies on how the YouTube Music page works today, so a change on YouTube's side can break features until they are updated.
 - It does not block ads. Without YouTube Premium you will hear them.
 - Synced lyrics depend on the song. Some have plain lyrics, and some have none.

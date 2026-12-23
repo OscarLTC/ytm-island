@@ -148,7 +148,7 @@ static class BrowserHost
         // Without this Brave reopens old tabs and they pile up. The sign-in is not stored here.
         try { Directory.Delete(Path.Combine(ProfileFolder, @"Default\Sessions"), true); } catch { }
         var args = "--user-data-dir=\"" + ProfileFolder + "\" --no-first-run --no-default-browser-check --disable-sync " +
-                   "--disable-background-mode --hide-crash-restore-bubble --disable-features=msImplicitSignin " + extra;
+                   "--disable-background-mode --hide-crash-restore-bubble " + extra;
         // UseShellExecute keeps the browser from inheriting the console and printing logs over the interface.
         return Process.Start(new ProcessStartInfo(Exe(), args) { UseShellExecute = true,
             WindowStyle = minimized ? ProcessWindowStyle.Minimized : ProcessWindowStyle.Normal }); // minimized does not steal focus from the game
@@ -160,7 +160,7 @@ static class BrowserHost
         CloseBrowser();
         var a = Screen.PrimaryScreen.WorkingArea;
         int w = Math.Min(1000, a.Width), h = Math.Min(760, a.Height), x = a.X + (a.Width - w) / 2, y = a.Y + (a.Height - h) / 2;
-        using (var p = Launch("--window-position=" + x + "," + y + " --window-size=" + w + "," + h + " --new-window " + HomeUrl, false))
+        using (var p = Launch("--disable-features=msImplicitSignin --window-position=" + x + "," + y + " --window-size=" + w + "," + h + " --new-window " + HomeUrl, false))
         {
             // The profile remembers the player's off-screen position: if it shows up there, center it.
             for (int i = 0; i < 50 && !p.HasExited && !CenterWindow(p.Id, x, y, w, h); i++) Thread.Sleep(100);
@@ -229,7 +229,8 @@ static class BrowserHost
         if (c != null) return c;
         CloseBrowser();
         try { File.Delete(PortFile); } catch { }
-        var p = Launch("--remote-debugging-port=0 --autoplay-policy=no-user-gesture-required " +
+        // The page is never seen: without the GPU it takes about 90 MB less, and no more CPU.
+        var p = Launch("--disable-gpu --disable-features=msImplicitSignin,SpareRendererForSitePerProcess --remote-debugging-port=0 --autoplay-policy=no-user-gesture-required " +
             "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " +
             "--window-position=-32000,-32000 --window-size=1200,800 --no-startup-window", true);
         var clock = Stopwatch.StartNew(); bool movedAside = false, created = false;

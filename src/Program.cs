@@ -78,6 +78,16 @@ static class Music
         }
     }
 
+    public static void Close()
+    {
+        lock (gate)
+        {
+            if (cdp != null) cdp.Dispose();
+            cdp = null;
+            BrowserHost.CloseBrowser();
+        }
+    }
+
     public static void Logout()
     {
         lock (gate)
@@ -155,6 +165,7 @@ static class Program
 
     static int Control(string command)
     {
+        if (!BrowserHost.IsOpen() && Mini.WakeFor(command)) return 0;
         if (!BrowserHost.IsOpen()) { Console.WriteLine(Lang.T("No music is open.", "No hay musica abierta.")); return 1; }
         Music.Call(command);
         return 0;
@@ -172,6 +183,7 @@ static class Program
     {
         if (Console.IsOutputRedirected || Console.IsInputRedirected) throw new Exception(Lang.T("The interface needs a terminal.", "La interfaz necesita una terminal."));
         EnableAnsi();
+        terminalOpen = new Mutex(false, TerminalMutex);
         view = new View { Kind = "help", Title = Lang.T("Shortcuts", "Atajos") };
         Console.TreatControlCAsInput = true;
         WriteOut("\x1b[?1049h\x1b[?25l\x1b[2J");
@@ -200,6 +212,17 @@ static class Program
         if (stopOnExit) BrowserHost.CloseBrowser();
     }
     static bool stopOnExit;
+
+    // Exists while a terminal player is open. It needs the browser, so the island does not close it meanwhile.
+    static Mutex terminalOpen;
+    static readonly string TerminalMutex = "ytm terminal " + BrowserHost.Folder.Replace("\\", "/").ToLowerInvariant();
+    public static bool IsTerminalOpen()
+    {
+        Mutex m;
+        if (!Mutex.TryOpenExisting(TerminalMutex, out m)) return false;
+        m.Dispose();
+        return true;
+    }
 
     static void WorkerLoop()
     {

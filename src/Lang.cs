@@ -8,7 +8,7 @@ using System.Reflection;
 [assembly: AssemblyTitle("ytm-island")]
 [assembly: AssemblyProduct("ytm-island")]
 [assembly: AssemblyDescription("YouTube Music from your terminal, with a floating island for gaming")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 static class DataFolder
 {

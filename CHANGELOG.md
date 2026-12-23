@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 - 2026-12-23
+
+- The hidden browser no longer uses the GPU: about 80 to 100 MB less memory, with the same CPU use
+- After 10 minutes paused, the island closes the browser and only the island stays in memory (about 20 MB). Playing again takes a few seconds and brings back the song, the position, the queue and the repeat mode. You can turn it off in **Settings → General → Free memory when paused**
+- Fixed ads showing as paused
+
 ## 1.2.0 - 2026-12-23
 
 - Sign out: `ytm logout`, the `o` key in the terminal player, or **Settings → Account** in the island. It removes the session from this PC and keeps your settings
