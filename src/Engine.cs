@@ -112,7 +112,7 @@ static class BrowserHost
         return path;
     }
 
-    static string BaseName(string exe) { return Path.GetFileNameWithoutExtension(exe).ToLowerInvariant().Replace(' ', '-'); }
+    static string BaseName(string exe) { return exe == null ? "" : Platform.BrowserName(exe).ToLowerInvariant().Replace(' ', '-'); }
 
     static Process Launch(bool visible, params string[] extra)
     {

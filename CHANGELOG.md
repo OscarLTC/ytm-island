@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Opera and Opera GX can play the music too, on Windows, Linux and macOS
+- On Windows, Vivaldi and Chromium are found even when they are not the default browser. Edge is now the last choice, so if your default browser is not supported (Firefox, for example) and you have another one besides Edge, you may have to sign in again
+- On Windows, Chromium no longer shares its profile with Chrome, so you may have to sign in again there
+- Without a supported browser, the app says which ones it needs instead of failing
+
 ## 2.0.0 - 2026-12-23
 
 - Edit the queue: in the island, drag a song to reorder it or remove it with the cross; in the terminal player, `x` removes it and `Shift+↑` / `Shift+↓` move it
