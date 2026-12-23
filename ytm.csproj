@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Terminal player for macOS and Linux. On Windows, build.ps1 builds everything without an SDK. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ytm</AssemblyName>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>true</PublishTrimmed>
+    <DebugType>none</DebugType>
+    <NoWarn>$(NoWarn);SYSLIB0014;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/Lang.cs;src/Provider.cs;src/Engine.cs;src/Program.cs;src/Platform.Unix.cs" />
+    <EmbeddedResource Include="src/providers/youtube-music.js" LogicalName="youtube-music.js" />
+  </ItemGroup>
+</Project>

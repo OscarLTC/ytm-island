@@ -4,13 +4,15 @@
 
 <p align="center">
   <a href="https://github.com/OscarLTC/ytm-island/actions/workflows/build.yml"><img src="https://github.com/OscarLTC/ytm-island/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
+  <a href="https://github.com/OscarLTC/ytm-island/releases/latest"><img src="https://img.shields.io/github/v/release/OscarLTC/ytm-island?color=ff4655" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff4655" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/terminal-Linux%20%7C%20macOS-f5a623" alt="Terminal player on Linux and macOS">
   <img src="https://img.shields.io/badge/C%23-.NET%20Framework%204-512bd4" alt="C# on .NET Framework 4">
   <img src="https://img.shields.io/badge/dependencies-none-2ea44f" alt="No dependencies">
 </p>
 
-**ytm-island** is a small, unofficial YouTube Music client for Windows. Type `ytm` for a keyboard-driven terminal player, or `ytm mini` for a floating island that sits on top of your game and gets out of the way.
+**ytm-island** is a small, unofficial YouTube Music client. It is made for Windows, and its terminal player also runs on Linux and macOS. Type `ytm` for a keyboard-driven terminal player, or `ytm mini` for a floating island that sits on top of your game and gets out of the way.
 
 It plays through the official YouTube Music web player in your own browser, signed in with your own account. No API keys, and nothing to install besides the app itself.
 
@@ -24,6 +26,7 @@ It plays through the official YouTube Music web player in your own browser, sign
 
 - A pill that opens into a player when you hover over it, and into a full panel when you need more
 - Recommendations, search, your playlists, the queue and time-synced lyrics
+- Drag the songs in the queue to reorder them, or remove them with the cross
 - Like, shuffle, repeat, song radio, add to playlist and a sleep timer with fade-out
 - Never takes keyboard focus from your game unless you are typing in it
 - Game mode: turns subtle, or hides completely, when a fullscreen game is in front
@@ -35,7 +38,7 @@ It plays through the official YouTube Music web player in your own browser, sign
 
 **Terminal player**
 
-- Search, playlists, liked songs and queue, all from the keyboard
+- Search, playlists, liked songs and queue, all from the keyboard. Remove songs from the queue with `x` and move them with `Shift+↑` / `Shift+↓`
 - One-line commands for scripts: `ytm pause`, `ytm next`, `ytm daft punk`
 - Close the interface and keep the music playing
 
@@ -55,7 +58,19 @@ The interface is in English or Spanish. It follows the language of your Windows,
 
 ## Install
 
-You need Windows 10 or 11 and one of Brave, Chrome, Edge or Vivaldi. The build script uses the C# compiler that already ships with Windows, so there is no SDK to install.
+You need Windows 10 or 11 and one of Brave, Chrome, Edge or Vivaldi.
+
+1. Download [**ytm-windows.zip**](https://github.com/OscarLTC/ytm-island/releases/latest/download/ytm-windows.zip) and extract it into a folder where it can stay.
+2. Open `ytmw.exe` for the floating island, or `ytm.exe` for the terminal player.
+3. To sign in, use **Settings → Account** in the island, or press `i` in the terminal player.
+
+The files are not signed, so Windows may warn you the first time: choose **More info → Run anyway**. If you prefer not to, build it yourself as explained below; it takes a few seconds. Every release has a `SHA256SUMS.txt` to check the downloads.
+
+To use the `ytm` command from any terminal, add that folder to your `PATH`.
+
+### Build it on Windows
+
+The build script uses the C# compiler that already ships with Windows, so there is no SDK to install.
 
 1. Download this repository (**Code → Download ZIP**) and extract it, or clone it with `git clone https://github.com/OscarLTC/ytm-island.git`.
 2. Open PowerShell in that folder and run:
@@ -64,15 +79,32 @@ You need Windows 10 or 11 and one of Brave, Chrome, Edge or Vivaldi. The build s
    powershell -ExecutionPolicy Bypass -File .\build.ps1
    ```
 
-3. Open a new terminal and sign in:
-
-   ```powershell
-   ytm login
-   ```
+3. Open a new terminal and sign in with `ytm login`.
 
 `build.ps1` puts `ytm.exe` and `ytmw.exe` in `~\.local\bin` and adds that folder to your user `PATH`. Use `-Destination <folder>` to install elsewhere, or `-NoPath` to leave `PATH` alone.
 
-You can also sign in from the island, in **Settings → Account**.
+### Linux and macOS
+
+Only the terminal player is available there, not the island. It is tested on Linux with Chrome; **macOS is experimental** and has not been tried on a real Mac yet.
+
+You need Chrome, Brave, Edge, Vivaldi or Chromium. On Linux, the Snap and Flatpak versions of the browser do not work.
+
+Choose `linux-x64`, `linux-arm64`, `macos-arm64` (Apple silicon) or `macos-x64` (Intel), and run:
+
+```sh
+name=linux-x64
+mkdir -p ~/.local/bin
+curl -fL https://github.com/OscarLTC/ytm-island/releases/latest/download/ytm-$name.tar.gz | tar xz -C ~/.local/bin ./ytm
+~/.local/bin/ytm login
+```
+
+If `~/.local/bin` is in your `PATH`, `ytm` is enough. On macOS, download it with `curl` as above: the file is not notarized, so macOS blocks it when it comes from a browser.
+
+To build it instead, install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and run `./build.sh`.
+
+The browser window appears for a few seconds when the music opens, and then stays minimized. Closing it stops the music. On macOS, after signing in, quit that browser with Cmd+Q.
+
+### About signing in
 
 Signing in is optional. Without an account you can still search and play, but not see your playlists or like songs.
 
@@ -128,7 +160,9 @@ ytm-island opens your browser in the background with a separate profile, loads Y
 | File | Role |
 | --- | --- |
 | [`src/Engine.cs`](src/Engine.cs) | Finds, starts, hides and talks to the browser |
-| [`src/bridge.js`](src/bridge.js) | Runs in the page: search, queue, lyrics, playback |
+| [`src/Provider.cs`](src/Provider.cs) | Describes the music service |
+| [`src/providers/youtube-music.js`](src/providers/youtube-music.js) | Runs in the page: search, queue, lyrics, playback |
+| [`src/Platform.Windows.cs`](src/Platform.Windows.cs), [`src/Platform.Unix.cs`](src/Platform.Unix.cs) | What depends on each system |
 | [`src/Program.cs`](src/Program.cs) | Commands and terminal player |
 | [`src/Mini.cs`](src/Mini.cs) | Floating island |
 | [`src/Lang.cs`](src/Lang.cs) | English and Spanish text |

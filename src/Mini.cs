@@ -129,6 +129,12 @@ class Mini : Form
     volatile string emptyMessage = Lang.T("No results", "Sin resultados");
     volatile int version;               // changes with each view: discards late responses
     int pickedIndex = -1;
+    // Reordering the queue: the row pressed, whether it is being dragged, and where it would land.
+    int pressedRow = -1, dropRow, pressedY, dragY, queueEdits;
+    float pressedScroll, dragScroll; // where the list was, and how much it has scrolled since
+    bool movingRow;
+    List<Item> pressedList;
+    float[] rowShift = new float[0]; // how far the other rows have moved to make room
     volatile bool loading;
     string text = "", panelNotice;
     long panelNoticeUntil, searchAt = -1;
@@ -583,7 +589,7 @@ class Mini : Form
             else if (t - hoverStart > (inGame ? 400 : 90)) hover = true; // avoids opening when the mouse is just passing by
         }
         if (inside && winX.X == target.X && winY.X == target.Y) holdUntil = 0; // the mouse got there
-        bool hold = menu.Visible || draggingVolume || typing || dragging >= 0 || t < holdUntil;
+        bool hold = menu.Visible || draggingVolume || typing || dragging >= 0 || pressedRow >= 0 || t < holdUntil;
         if (hover && !inside && !recent && !hold) { hover = false; hoverStart = -1; }
         if (!inside && !recent && (active >= 0 || activeRow >= 0)) { active = -1; if (!typing) activeRow = -1; dirty = true; }
 
@@ -616,6 +622,7 @@ class Mini : Form
         moving |= presence.Advance(visibility, dt, 0.12f, 0.004f);
         if (ghost != (visibility == 0)) { ghost = visibility == 0; UpdateStyles(); SetTopmost(topmost); } // hidden: clicks go to the game
         if (panel && !showSettings && viewKind == "lyrics") moving |= FollowLyrics(t, dt);
+        if (pressedRow >= 0) moving |= FollowDrag(dt);
         moving |= scroll.Advance(scrollTarget, dt, 0.06f, 0.3f);
         moving |= markX.Advance(tabAreas[activeTab].X, dt, 0.07f, 0.3f);
         moving |= markW.Advance(tabAreas[activeTab].Width, dt, 0.07f, 0.3f);
@@ -674,13 +681,14 @@ class Mini : Form
         int i = (int)((p.Y - a.Y + scroll.X) / E(RowHeight));
         return i >= 0 && i < l.Count ? i : -1;
     }
-    bool OnMore(Point p) { return viewKind != "queue" && viewKind != "lyrics" && viewKind != "pick" && p.X > ListArea.Right - E(42); }
+    bool OnMore(Point p) { return viewKind != "lyrics" && viewKind != "pick" && p.X > ListArea.Right - E(42); }
     bool OnHeader(Point p) { return p.Y >= tabAreas[0].Y && p.Y < tabAreas[0].Bottom; }
     int TabAt(Point p) { for (int i = 0; i < tabAreas.Length; i++) if (tabAreas[i].Contains(p)) return i; return -1; }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         var p = Local(e.Location);
+        if (pressedRow >= 0) return;
         if (e.Button == MouseButtons.Right) { OpenMenu(); return; }
         if (e.Button != MouseButtons.Left) return;
         if (reveal.X < 0.6f) { hover = true; lastMove = uptime.ElapsedMilliseconds; if (hoverStart < 0) hoverStart = lastMove; Redraw(); return; }
@@ -706,7 +714,12 @@ class Mini : Form
             }
             if (OffersSignIn && ListArea.Contains(p)) { OpenSettings(); OpenAccount(); return; }
             int f = RowAt(p);
-            if (f >= 0) { if (OnMore(p)) QuickAction(f); else PickItem(f); }
+            if (f >= 0)
+            {
+                if (OnMore(p)) QuickAction(f);
+                else if (viewKind == "queue") { pressedRow = dropRow = f; pressedY = dragY = p.Y; pressedList = rows; movingRow = false; pressedScroll = scroll.X; dragScroll = 0; } // a click or a drag: known on release
+                else PickItem(f);
+            }
             return;
         }
         if (volumeBar.Contains(p)) { draggingVolume = true; VolumeAt(p.X); return; }
@@ -1253,6 +1266,7 @@ class Mini : Form
         var p = Local(e.Location);
         if (draggingVolume) { VolumeAt(p.X); return; }
         if (dragging >= 0) { DragTo(p.X); return; }
+        if (pressedRow >= 0) { DragRowTo(p.Y); return; }
         int fit = panel && p.Y >= E(CardHeight) ? showSettings ? SettingAt(p) : gearArea.Contains(p) ? 20 : -1 : -1;
         if (fit != hoveredSetting) { hoveredSetting = fit; Redraw(); }
         int b = reveal.X > 0.6f ? ButtonAt(p) : -1, f = panel ? RowAt(p) : -1; bool onMore = f >= 0 && OnMore(p);
@@ -1260,7 +1274,7 @@ class Mini : Form
         if (b != active || f != activeRow || onMore != hoveredMore || z != hoveredTab) { hoveredTab = z; active = b; activeRow = f; hoveredMore = onMore; Redraw(); }
     }
 
-    protected override void OnMouseUp(MouseEventArgs e) { draggingVolume = false; ReleaseMouse(); }
+    protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left) ReleaseRow(); draggingVolume = false; ReleaseMouse(); }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -1585,12 +1599,103 @@ class Mini : Form
         else PlayItem(it, text == "" && openedList != null ? openedList.Id : null); // continue with the rest of the playlist
     }
 
-    // Button on the right of the row: play the whole playlist, or queue the song after the current one.
+    // ---------- Editing the queue ----------
+
+    void DragRowTo(int y)
+    {
+        dragY = y;
+        if (!movingRow)
+        {
+            if (Math.Abs(y - pressedY) < E(5)) return;
+            movingRow = true; activeRow = -1; rowShift = new float[pressedList.Count];
+        }
+        Redraw();
+    }
+
+    // Top of the dragged row, in the coordinates of the list.
+    float DraggedTop()
+    {
+        float y = pressedRow * E(RowHeight) + dragY - pressedY + dragScroll;
+        return Math.Max(0, Math.Min((pressedList.Count - 1) * E(RowHeight), y));
+    }
+
+    bool FollowDrag(float dt)
+    {
+        if (rows != pressedList || !panel || !Capture) { CancelDrag(); return true; }
+        if (!movingRow) { pressedScroll = scroll.X; dragScroll = 0; return false; }
+        var a = ListArea; int hf = E(RowHeight), edge = E(26);
+        float speed = dragY < a.Y + edge ? dragY - a.Y - edge : dragY > a.Bottom - edge ? dragY - a.Bottom + edge : 0;
+        if (speed != 0) ScrollTo(scrollTarget + Math.Max(-edge * 2, Math.Min(edge * 2, speed)) * 8 * dt);
+        dragScroll = scroll.X - pressedScroll;
+        dropRow = Math.Max(0, Math.Min(pressedList.Count - 1, (int)Math.Round(DraggedTop() / hf)));
+        bool moving = speed != 0;
+        for (int i = 0; i < rowShift.Length; i++)
+        {
+            float to = i > pressedRow && i <= dropRow ? -hf : i < pressedRow && i >= dropRow ? hf : 0;
+            if (rowShift[i] == to) continue;
+            rowShift[i] += (to - rowShift[i]) * Math.Min(1, dt * 22);
+            if (Math.Abs(to - rowShift[i]) < 0.5f) rowShift[i] = to;
+            moving = true;
+        }
+        return moving;
+    }
+
+    void CancelDrag()
+    {
+        bool moved = movingRow;
+        pressedRow = -1; movingRow = false; pressedList = null;
+        if (moved && viewKind == "queue" && text == "") ShowQueue(true); // changes were not shown meanwhile
+        Redraw();
+    }
+
+    void ReleaseRow()
+    {
+        if (pressedRow < 0) return;
+        int from = pressedRow, to = dropRow; bool moved = movingRow, same = rows == pressedList;
+        pressedRow = -1; movingRow = false; pressedList = null;
+        if (!same) { Redraw(); return; }
+        if (!moved) { PickItem(from); return; }
+        activeRow = to;
+        if (from == to) { ShowQueue(true); Redraw(); return; }
+        var l = new List<Item>(rows); var it = l[from];
+        l.RemoveAt(from); l.Insert(to, it);
+        int now = (int)Json.Num(state, "index");
+        EditQueue(l, now == from ? to : now > from && now <= to ? now - 1 : now < from && now >= to ? now + 1 : now, "move", from, to, it.Id);
+    }
+
+    void RemoveSong(int i)
+    {
+        var l = new List<Item>(rows); var it = l[i];
+        l.RemoveAt(i);
+        int now = (int)Json.Num(state, "index");
+        EditQueue(l, i < now ? now - 1 : now, "remove", i, it.Id);
+        if (activeRow >= l.Count) activeRow = -1;
+        ScrollTo(scrollTarget);
+    }
+
+    // The list changes at once; the page confirms it right after.
+    void EditQueue(List<Item> l, int now, string f, params object[] a)
+    {
+        rows = l;
+        var s = state as Dictionary<string, object>;
+        if (s != null) { s = new Dictionary<string, object>(s); s["index"] = now; s["queued"] = l.Count; state = s; }
+        int mine = ++queueEdits;
+        Redraw();
+        jobs.Add(() =>
+        {
+            try { Music.Call(f, a); }
+            catch (Exception e) { NotifyPanel(Program.RootMessage(e)); }
+            if (mine == queueEdits) BeginInvoke((Action)(() => { if (viewKind == "queue" && text == "" && pressedRow < 0) ShowQueue(true); }));
+        });
+    }
+
+    // Button on the right of the row: play the whole playlist, remove from the queue, or queue the song after the current one.
     void QuickAction(int i)
     {
         var l = rows;
         if (l == null || i < 0 || i >= l.Count) return;
         var it = l[i];
+        if (viewKind == "queue") { RemoveSong(i); return; }
         if (viewKind != "playlists") { PlayAfter(it); return; }
         NotifyPanel(Lang.T("Playing ", "Reproduciendo ") + it.Title);
         jobs.Add(() => WithMusic(() =>
@@ -1748,18 +1853,18 @@ class Mini : Form
             {
                 var e = Music.Call("state");
                 if (panel && viewKind == "queue" && (Json.Str(e, "id") != Json.Str(state, "id") || Json.Num(e, "queued") != Json.Num(state, "queued")))
-                    BeginInvoke((Action)(() => { if (viewKind == "queue" && text == "") ShowQueue(true); }));
+                    BeginInvoke((Action)(() => { if (viewKind == "queue" && text == "" && pressedRow < 0) ShowQueue(true); }));
                 bool changes = Json.Str(e, "id") != Json.Str(state, "id") || Json.Bool(e, "playing") != Json.Bool(state, "playing") || Json.Num(e, "vol") != Json.Num(state, "vol");
                 state = e; sinceState.Restart(); ConfirmPause();
                 int now = Json.Bool(e, "signedIn") ? 1 : 0;
                 if (session >= 0 && session != now) { ForgetAccount(); changes = true; }
                 session = now;
                 if (notice != null) { notice = null; changes = true; }
-                if (Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) BrowserHost.HideWindow();
+                if (Json.Bool(e, "playing") && !Json.Bool(e, "ad") && Json.Num(e, "t") > 0.5) Platform.HideWindow();
                 if (!Json.Bool(e, "ad") && (lyricsInPill || panel && viewKind == "lyrics")) RequestLyrics(Json.Str(e, "id"));
                 if (changes) Redraw();
                 long t = uptime.ElapsedMilliseconds;
-                if (IsPlaying() || pending != null || Program.IsTerminalOpen()) lastPlaying = t;
+                if (IsPlaying() || pending != null || Platform.IsTerminalOpen()) lastPlaying = t;
                 if (restWhenPaused && t - Math.Max(lastPlaying, lastMove) > RestAfter) { lastPlaying = t; jobs.Add(Rest); }
             }
             catch { if (resting != null) continue; if (state != null) { ForgetAccount(); session = -1; } state = null; playingWanted = -1; notice = Lang.T("Music is closed", "Musica cerrada"); Redraw(); Thread.Sleep(1000); }
@@ -1779,7 +1884,7 @@ class Mini : Form
         {
             Uri u;
             if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https" ||
-                !(u.Host.EndsWith(".googleusercontent.com") || u.Host.EndsWith(".ytimg.com") || u.Host.EndsWith(".ggpht.com"))) return;
+                !Array.Exists(Provider.Current.ImageHosts, h => u.Host.EndsWith(h))) return;
             try
             {
                 using (var w = new WebClient { Proxy = null })
@@ -2151,29 +2256,48 @@ class Mini : Form
         if (l.Count == 0) { DrawText(g, emptyMessage, fBody, OffersSignIn ? Foreground : Muted, new Rectangle(area.X, area.Y, area.Width, E(80)), StringAlignment.Center); return; }
         int nowIndex = pending != null ? pickedIndex : (int)Json.Num(state, "index");
         string id = pending != null ? pending.Id : Json.Str(state, "id");
-        for (int i = Math.Max(0, (int)(scroll.X / hf)); i < l.Count; i++)
+        for (int i = Math.Max(0, (int)(scroll.X / hf) - (movingRow ? 1 : 0)); i < l.Count; i++)
         {
             float y = area.Y + i * hf - scroll.X;
-            if (y > area.Bottom) break;
-            var it = l[i]; bool isPlaying = viewKind == "queue" ? i == nowIndex : it.Id == id, hovered = i == activeRow;
-            int rowY = (int)Math.Round(y);
-            if (hovered) using (var b = new SolidBrush(Color.FromArgb(20, Foreground))) using (var p = RoundedRect(new Rectangle(area.X, rowY + 1, area.Width, hf - 2), 9 * scale)) g.FillPath(b, p);
-            var art = GetCover(it.ImageUrl);
-            var rp = new Rectangle(area.X + E(6), rowY + E(6), E(34), E(34));
-            if (viewKind == "pick" && it.Id == "")
-            {
-                using (var b = new SolidBrush(FieldColor)) using (var p = RoundedRect(rp, 7 * scale)) g.FillPath(b, p);
-                Icons.Plus(g, CenterIn(rp, 16), Foreground);
-            }
-            else DrawCover(g, rp, art == null ? null : art.Small, 7 * scale);
-            DrawText(g, it.Title, fTitle, isPlaying ? AccentFor(art) : Foreground, new Rectangle(area.X + E(52), rowY + E(5), area.Width - E(112), E(20)), StringAlignment.Near);
-            DrawText(g, it.Artist, fBody, Muted, new Rectangle(area.X + E(52), rowY + E(23), area.Width - E(112), E(17)), StringAlignment.Near);
-            if (viewKind == "pick") { if (it.Duration != "") Icons.CheckMark(g, new RectangleF(area.Right - E(30), rowY + E(14), E(18), E(18)), Foreground); }
-            else if (hovered && viewKind == "playlists") Icons.PlayIcon(g, new RectangleF(area.Right - E(30), rowY + E(14), E(18), E(18)), hoveredMore ? Foreground : Muted);
-            else if (hovered && viewKind != "queue") Icons.Plus(g, new RectangleF(area.Right - E(29), rowY + E(15), E(16), E(16)), hoveredMore ? Foreground : Muted);
-            else DrawText(g, it.Duration, fBody, Muted, new Rectangle(area.Right - E(58), rowY, E(48), hf), StringAlignment.Far);
+            if (y > area.Bottom + hf) break; // one more than fits: it may be moving up
+            if (movingRow && i < rowShift.Length) y += rowShift[i];
+            if (movingRow && i == pressedRow) continue; // drawn last, above the others
+            DrawRow(g, area, l, i, y, nowIndex, id);
         }
-        float total = l.Count * hf;
+        if (movingRow && pressedRow < l.Count && l == pressedList)
+        {
+            float y = area.Y + DraggedTop() - scroll.X;
+            using (var b = new SolidBrush(ChipColor)) using (var p = RoundedRect(new RectangleF(area.X, y + 1, area.Width, hf - 2), 9 * scale)) g.FillPath(b, p);
+            DrawRow(g, area, l, pressedRow, y, nowIndex, id);
+        }
+        DrawScrollBar(g, area, l.Count * hf);
+    }
+
+    void DrawRow(Graphics g, Rectangle area, List<Item> l, int i, float y, int nowIndex, string id)
+    {
+        int hf = E(RowHeight);
+        var it = l[i]; bool isPlaying = viewKind == "queue" ? i == nowIndex : it.Id == id, hovered = i == activeRow;
+        int rowY = (int)Math.Round(y);
+        if (hovered) using (var b = new SolidBrush(Color.FromArgb(20, Foreground))) using (var p = RoundedRect(new Rectangle(area.X, rowY + 1, area.Width, hf - 2), 9 * scale)) g.FillPath(b, p);
+        var art = GetCover(it.ImageUrl);
+        var rp = new Rectangle(area.X + E(6), rowY + E(6), E(34), E(34));
+        if (viewKind == "pick" && it.Id == "")
+        {
+            using (var b = new SolidBrush(FieldColor)) using (var p = RoundedRect(rp, 7 * scale)) g.FillPath(b, p);
+            Icons.Plus(g, CenterIn(rp, 16), Foreground);
+        }
+        else DrawCover(g, rp, art == null ? null : art.Small, 7 * scale);
+        DrawText(g, it.Title, fTitle, isPlaying ? AccentFor(art) : Foreground, new Rectangle(area.X + E(52), rowY + E(5), area.Width - E(112), E(20)), StringAlignment.Near);
+        DrawText(g, it.Artist, fBody, Muted, new Rectangle(area.X + E(52), rowY + E(23), area.Width - E(112), E(17)), StringAlignment.Near);
+        if (viewKind == "pick") { if (it.Duration != "") Icons.CheckMark(g, new RectangleF(area.Right - E(30), rowY + E(14), E(18), E(18)), Foreground); }
+        else if (hovered && viewKind == "playlists") Icons.PlayIcon(g, new RectangleF(area.Right - E(30), rowY + E(14), E(18), E(18)), hoveredMore ? Foreground : Muted);
+        else if (hovered && viewKind == "queue") Icons.Cross(g, new RectangleF(area.Right - E(28), rowY + E(16), E(14), E(14)), hoveredMore ? Foreground : Muted);
+        else if (hovered) Icons.Plus(g, new RectangleF(area.Right - E(29), rowY + E(15), E(16), E(16)), hoveredMore ? Foreground : Muted);
+        else DrawText(g, it.Duration, fBody, Muted, new Rectangle(area.Right - E(58), rowY, E(48), hf), StringAlignment.Far);
+    }
+
+    void DrawScrollBar(Graphics g, Rectangle area, float total)
+    {
         if (total > area.Height)
         {
             float tall = Math.Max(E(24), area.Height * area.Height / total), y = area.Y + (area.Height - tall) * scroll.X / (total - area.Height);

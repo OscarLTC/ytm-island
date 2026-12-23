@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0 - 2026-12-23
+
+- Edit the queue: in the island, drag a song to reorder it or remove it with the cross; in the terminal player, `x` removes it and `Shift+↑` / `Shift+↓` move it
+- Ready-made downloads for Windows, Linux and macOS, so there is nothing to build
+- Opening `ytmw.exe` with a double click opens the island
+- The terminal player now runs on Linux and, still experimental, on macOS. The floating island is only for Windows for now
+- Everything specific to YouTube Music is now in one place, `src/Provider.cs` and `src/providers`, so other services can be added later
+
 ## 1.3.0 - 2026-12-23
 
 - The hidden browser no longer uses the GPU: about 80 to 100 MB less memory, with the same CPU use

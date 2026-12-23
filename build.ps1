@@ -8,7 +8,7 @@ $Destination = (Resolve-Path $Destination).Path
 $src = Join-Path $PSScriptRoot 'src'
 $targets = [ordered]@{ ytm = 'exe'; ytmw = 'winexe' }
 foreach ($n in $targets.Keys) {
-    & $csc /nologo /optimize+ /codepage:65001 "/target:$($targets[$n])" "/out:$Destination\$n.new.exe" "/resource:$src\bridge.js,bridge.js" /r:System.Web.Extensions.dll "$src\Lang.cs" "$src\Engine.cs" "$src\Program.cs" "$src\Mini.cs"
+    & $csc /nologo /optimize+ /codepage:65001 "/target:$($targets[$n])" "/out:$Destination\$n.new.exe" "/resource:$src\providers\youtube-music.js,youtube-music.js" /r:System.Web.Extensions.dll "$src\Lang.cs" "$src\Provider.cs" "$src\Engine.cs" "$src\Program.cs" "$src\Platform.Windows.cs" "$src\Mini.cs"
     if ($LASTEXITCODE -ne 0) { exit 1 } # the previous version is left untouched
 }
 foreach ($n in $targets.Keys) {
