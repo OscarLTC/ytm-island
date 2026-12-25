@@ -20,11 +20,32 @@ static class Platform
 
     // ---------- Browser ----------
 
-    public static string NoBrowser { get { return Lang.T("Brave, Chrome, Edge, Vivaldi, Opera or Chromium is required.", "Necesito Brave, Chrome, Edge, Vivaldi, Opera o Chromium."); } }
+    public static string NoBrowser { get { return Lang.T("A browser based on Chromium is required, such as Chrome, Edge, Brave, Vivaldi or Opera.", "Necesito un navegador basado en Chromium, como Chrome, Edge, Brave, Vivaldi u Opera."); } }
     public static string SignInHint { get { return Lang.T("Sign in in the browser window, then close it.", "Inicia sesion en la ventana del navegador y cierrala al terminar."); } }
 
-    // The default browser, if it is Chromium based (the only ones that can be driven this way).
-    public static string FindBrowser()
+    // Every browser registered in Windows that is based on Chromium, the only ones that can be driven this way.
+    // The default one goes first and Edge last: it comes with Windows, so it is rarely the one you use.
+    public static List<Browser> FindBrowsers()
+    {
+        var found = new List<Browser>();
+        Add(found, DefaultBrowser(), null, true);
+        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+                try
+                {
+                    using (var root = RegistryKey.OpenBaseKey(hive, view))
+                    using (var list = root.OpenSubKey(@"Software\Clients\StartMenuInternet"))
+                        foreach (var name in list.GetSubKeyNames())
+                            using (var k = list.OpenSubKey(name))
+                            using (var c = k.OpenSubKey(@"shell\open\command"))
+                                Add(found, c == null ? null : ExeIn(c.GetValue("") as string), k.GetValue("") as string, false);
+                }
+                catch (Exception) { } // no browser registered there
+        var order = new[] { "brave", "chrome" };
+        return found.OrderBy(b => b.IsDefault ? 0 : b.Id == "msedge" ? 3 : order.Contains(b.Id) ? 1 : 2).ThenBy(b => b.Id, StringComparer.Ordinal).ToList();
+    }
+
+    static string DefaultBrowser()
     {
         const string https = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\";
         foreach (var key in new[] { @"UserChoiceLatest\ProgId", "UserChoice" })
@@ -32,31 +53,51 @@ static class Platform
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(https + key))
                 using (var c = Registry.ClassesRoot.OpenSubKey(k.GetValue("ProgId") + @"\shell\open\command"))
-                {
-                    var exe = ((string)c.GetValue("")).Split('"')[1];
-                    // Older versions of Opera register a launcher that closes at once: the browser is next to it.
-                    if (Path.GetFileName(exe).ToLowerInvariant() == "launcher.exe") exe = Path.Combine(Path.GetDirectoryName(exe), "opera.exe");
-                    if (Array.IndexOf(new[] { "brave", "chrome", "msedge", "vivaldi", "opera" }, Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()) >= 0 && File.Exists(exe)) return exe;
-                }
+                    return ExeIn((string)c.GetValue(""));
             }
-            catch { } // missing key or another format: try the next one
-        // Edge goes last: it comes with Windows, so nothing after it would ever be used.
-        foreach (var rel in new[] { @"BraveSoftware\Brave-Browser\Application\brave.exe", @"Google\Chrome\Application\chrome.exe", @"Vivaldi\Application\vivaldi.exe",
-            @"Programs\Opera\opera.exe", @"Opera\opera.exe", @"Programs\Opera GX\opera.exe", @"Opera GX\opera.exe", @"Chromium\Application\chrome.exe", @"Microsoft\Edge\Application\msedge.exe" })
-            foreach (var root in new[] { "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA" })
-            {
-                var b = Environment.GetEnvironmentVariable(root);
-                if (b != null && File.Exists(Path.Combine(b, rel))) return Path.Combine(b, rel);
-            }
+            catch (Exception) { } // missing key or another format: try the next one
         return null;
     }
 
-    // Names its profile. Chromium uses the same file name as Chrome, and every edition of Opera is opera.exe: the folder tells them apart.
+    static void Add(List<Browser> found, string exe, string name, bool isDefault)
+    {
+        try
+        {
+            if (exe == null || !File.Exists(exe) || !IsChromium(exe)) return;
+            var id = Browsers.ToId(BrowserName(exe));
+            var same = found.FirstOrDefault(b => b.Id == id);
+            if (same == null) found.Add(same = new Browser { Id = id, Name = id, Exe = exe, IsDefault = isDefault });
+            if (same.Name == id && !string.IsNullOrEmpty(name)) same.Name = name.EndsWith(" Stable") ? name.Substring(0, name.Length - 7) : name; // "Opera GX Stable"
+        }
+        catch (Exception) { } // a folder that cannot be read
+    }
+
+    // From a command such as "C:\...\chrome.exe" --single-argument %1
+    static string ExeIn(string command)
+    {
+        if (string.IsNullOrEmpty(command)) return null;
+        int end = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        var exe = command[0] == '"' ? command.Split('"')[1] : end < 0 ? command : command.Substring(0, end + 4);
+        // Older versions of Opera register a launcher that closes at once: the browser is next to it.
+        return Path.GetFileName(exe).ToLowerInvariant() == "launcher.exe" ? Path.Combine(Path.GetDirectoryName(exe), "opera.exe") : exe;
+    }
+
+    // Every Chromium carries this file next to the program or in the folder of its version. Firefox does not.
+    public static bool IsChromium(string exe)
+    {
+        var folder = Path.GetDirectoryName(exe);
+        return File.Exists(Path.Combine(folder, "icudtl.dat")) || Directory.GetDirectories(folder).Any(d => File.Exists(Path.Combine(d, "icudtl.dat")));
+    }
+
+    // Tells apart those that share a file name: Chromium and Chrome, the editions of Opera, and the Beta or Dev versions.
     public static string BrowserName(string exe)
     {
-        string name = Path.GetFileNameWithoutExtension(exe);
-        if (name.ToLowerInvariant() == "opera") return Path.GetFileName(Path.GetDirectoryName(exe));
-        return exe.IndexOf(@"\Chromium\", StringComparison.OrdinalIgnoreCase) >= 0 ? "chromium" : name;
+        string name = Path.GetFileNameWithoutExtension(exe), folder = Path.GetDirectoryName(exe);
+        if (name.ToLowerInvariant() == "opera") return Path.GetFileName(folder);
+        if (exe.IndexOf(@"\Chromium\", StringComparison.OrdinalIgnoreCase) >= 0) return "chromium";
+        var product = Path.GetFileName(Path.GetDirectoryName(folder) ?? "").ToLowerInvariant(); // "Chrome Beta" in ...\Google\Chrome Beta\Application
+        foreach (var channel in new[] { "beta", "dev", "sxs", "nightly" }) if (product.EndsWith(" " + channel) || product.EndsWith("-" + channel)) return name + "-" + channel;
+        return name;
     }
 
     // The hidden page is a real window, created through DevTools and moved off the screen.
@@ -68,6 +109,7 @@ static class Platform
 
     public static Process StartBrowser(string exe, List<string> args, bool visible)
     {
+        focusedBefore = GetForegroundWindow();
         // UseShellExecute keeps the browser from inheriting the console and printing logs over the interface.
         return Process.Start(new ProcessStartInfo(exe, string.Join(" ", args.Select(a => a.Contains(" ") ? "\"" + a + "\"" : a))) { UseShellExecute = true,
             WindowStyle = visible ? ProcessWindowStyle.Normal : ProcessWindowStyle.Minimized }); // minimized does not steal focus from the game
@@ -117,6 +159,8 @@ static class Platform
                 SetWindowPos(h, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);
                 ShowWindow(h, 4); // show without stealing focus
                 SetWindowPos(h, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);
+                // Opera takes the focus even for a background window: without this, the keyboard goes to a window nobody sees.
+                if (GetForegroundWindow() == h) SetForegroundWindow(focusedBefore);
                 File.WriteAllText(WindowFile, h.ToInt64().ToString());
                 anyOf = true;
             }
@@ -127,6 +171,8 @@ static class Platform
 
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, int[] r);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    static IntPtr focusedBefore; // the window in use when the browser was started
 
     static bool CenterWindow(int pid, int x, int y, int w, int tall)
     {

@@ -58,7 +58,7 @@ The interface is in English or Spanish. It follows the language of your Windows,
 
 ## Install
 
-You need Windows 10 or 11 and one of Brave, Chrome, Edge, Vivaldi, Opera, Opera GX or Chromium. It uses your default browser if it is one of them.
+You need Windows 10 or 11 and a [browser based on Chromium](#browsers). Edge, which comes with Windows, is enough.
 
 1. Download [**ytm-windows.zip**](https://github.com/OscarLTC/ytm-island/releases/latest/download/ytm-windows.zip) and extract it into a folder where it can stay.
 2. Open `ytmw.exe` for the floating island, or `ytm.exe` for the terminal player.
@@ -87,7 +87,7 @@ The build script uses the C# compiler that already ships with Windows, so there 
 
 Only the terminal player is available there, not the island. It is tested on Linux with Chrome; **macOS is experimental** and has not been tried on a real Mac yet.
 
-You need Chrome, Brave, Edge, Vivaldi, Opera, Opera GX or Chromium. On Linux, the Snap and Flatpak versions of the browser do not work.
+You need a [browser based on Chromium](#browsers). On Linux, the Snap and Flatpak versions of the browser do not work.
 
 Choose `linux-x64`, `linux-arm64`, `macos-arm64` (Apple silicon) or `macos-x64` (Intel), and run:
 
@@ -104,6 +104,18 @@ To build it instead, install the [.NET 10 SDK](https://dotnet.microsoft.com/down
 
 The browser window appears for a few seconds when the music opens, and then stays minimized. Closing it stops the music. On macOS, after signing in, quit that browser with Cmd+Q.
 
+### Browsers
+
+ytm-island finds any installed browser based on Chromium.
+
+| | Browsers |
+| --- | --- |
+| Tested | Chrome, Edge, Opera, Opera GX, Vivaldi and Chromium |
+| Should work | Brave and other browsers based on Chromium |
+| Not supported | Firefox and those based on it, and Safari |
+
+It uses your default browser if it is one of them. To choose another one, use **Settings → General → Browser** in the island, or `ytm browser`. If yours is not in the list, give its path: `ytm browser "C:\Apps\Thorium\thorium.exe"`. Each browser has its own session, so you may have to sign in again.
+
 ### About signing in
 
 Signing in is optional. Without an account you can still search and play, but not see your playlists or like songs.
@@ -118,6 +130,7 @@ Signing in is optional. Without an account you can still search and play, but no
 | `ytm login` | Sign in |
 | `ytm logout` | Sign out on this PC, keeping your settings |
 | `ytm pause` / `next` / `previous` | Control playback |
+| `ytm browser` | List the browsers found. Add `auto`, a name or a path to choose one |
 | `ytm language auto` / `en` / `es` | Change the interface language |
 | `ytm stop` | Stop the music and close the player |
 | `ytm help` | List every command and key |
@@ -160,6 +173,7 @@ ytm-island opens your browser in the background with a separate profile, loads Y
 | File | Role |
 | --- | --- |
 | [`src/Engine.cs`](src/Engine.cs) | Finds, starts, hides and talks to the browser |
+| [`src/Browsers.cs`](src/Browsers.cs) | Remembers which browser to use |
 | [`src/Provider.cs`](src/Provider.cs) | Describes the music service |
 | [`src/providers/youtube-music.js`](src/providers/youtube-music.js) | Runs in the page: search, queue, lyrics, playback |
 | [`src/Platform.Windows.cs`](src/Platform.Windows.cs), [`src/Platform.Unix.cs`](src/Platform.Unix.cs) | What depends on each system |

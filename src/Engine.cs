@@ -94,9 +94,28 @@ class Cdp : IDisposable
 static class BrowserHost
 {
     public static readonly string Folder = DataFolder.Location;
-    static readonly string Exe = Platform.FindBrowser();
-    public static readonly string ProfileFolder = DataPath(Folder, "profile-" + BaseName(Exe), "perfil-" + BaseName(Exe)); // one profile per browser
-    static readonly string PortFile = Path.Combine(ProfileFolder, "DevToolsActivePort");
+    static string exe;
+    public static string ProfileFolder { get; private set; } // one profile per browser
+    static string PortFile { get { return Path.Combine(ProfileFolder, "DevToolsActivePort"); } }
+
+    static BrowserHost() { ReadChoice(); }
+
+    // Another ytm window may have chosen a different browser.
+    static void ReadChoice()
+    {
+        var b = Browsers.Current; string id = b == null ? "" : b.Id;
+        exe = b == null ? null : b.Exe;
+        ProfileFolder = DataPath(Folder, "profile-" + id, "perfil-" + id);
+    }
+
+    // The music of the previous one is closed. Each browser has its own session.
+    public static void UseBrowser(string idOrPath)
+    {
+        ReadChoice();
+        CloseBrowser();
+        Browsers.Choose(idOrPath);
+        ReadChoice();
+    }
 
     // Path of a data file or folder. Older versions used Spanish names: rename them once, or keep the old one while it is in use.
     public static string DataPath(string folder, string name, string oldName)
@@ -112,23 +131,23 @@ static class BrowserHost
         return path;
     }
 
-    static string BaseName(string exe) { return exe == null ? "" : Platform.BrowserName(exe).ToLowerInvariant().Replace(' ', '-'); }
-
     static Process Launch(bool visible, params string[] extra)
     {
-        if (Exe == null) throw new Exception(Platform.NoBrowser);
+        if (exe == null) throw new Exception(Platform.NoBrowser);
         Directory.CreateDirectory(ProfileFolder);
         // Without this Brave reopens old tabs and they pile up. The sign-in is not stored here.
         try { Directory.Delete(Path.Combine(ProfileFolder, "Default", "Sessions"), true); } catch { }
         var args = new List<string> { "--user-data-dir=" + ProfileFolder, "--no-first-run", "--no-default-browser-check", "--disable-sync",
-            "--disable-background-mode", "--hide-crash-restore-bubble" };
+            "--disable-background-mode", "--hide-crash-restore-bubble",
+            "--disable-splash-screen" }; // the logo Opera GX shows for two seconds, over everything
         args.AddRange(extra);
-        return Platform.StartBrowser(Exe, args, visible);
+        return Platform.StartBrowser(exe, args, visible);
     }
 
     // Regular window, no remote control: the sign-in is only between the user and Google.
     public static void Login()
     {
+        ReadChoice();
         CloseBrowser();
         var r = Platform.SignInWindow();
         using (var p = Launch(true, "--disable-features=msImplicitSignin", "--window-position=" + r[0] + "," + r[1], "--window-size=" + r[2] + "," + r[3], "--new-window", Provider.Current.HomeUrl))
@@ -142,6 +161,7 @@ static class BrowserHost
     // It is renamed first, so it is all or nothing even if another ytm window opens the browser meanwhile.
     public static void Logout()
     {
+        ReadChoice();
         string old = ProfileFolder + ".old";
         DeleteFolder(old); // left over if an earlier attempt was cut short
         if (!Directory.Exists(ProfileFolder)) return;
@@ -182,6 +202,7 @@ static class BrowserHost
     // The title is empty until the final page begins to load, so wait for it unless the browser had already started.
     public static Cdp Connect(bool started = true)
     {
+        if (started) ReadChoice();
         try
         {
             if (!File.Exists(PortFile)) return null;
