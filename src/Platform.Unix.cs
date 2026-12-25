@@ -58,40 +58,90 @@ static class Platform
 
     // ---------- Browser ----------
 
-    public static string NoBrowser { get { return mac ? Lang.T("Brave, Chrome, Edge, Vivaldi, Opera or Chromium is required.", "Necesito Brave, Chrome, Edge, Vivaldi, Opera o Chromium.")
-        : Lang.T("Brave, Chrome, Edge, Vivaldi, Opera or Chromium is required. The Snap and Flatpak versions do not work.", "Necesito Brave, Chrome, Edge, Vivaldi, Opera o Chromium. Las versiones de Snap y Flatpak no sirven."); } }
+    public static string NoBrowser { get { return Lang.T("A browser based on Chromium is required, such as Chrome, Edge, Brave, Vivaldi or Opera.", "Necesito un navegador basado en Chromium, como Chrome, Edge, Brave, Vivaldi u Opera.")
+        + (mac ? "" : Lang.T(" The Snap and Flatpak versions do not work.", " Las versiones de Snap y Flatpak no sirven.")); } }
     // On macOS an app keeps running after its last window is closed.
     public static string SignInHint { get { return mac ? Lang.T("Sign in in the browser window, then quit that browser with Cmd+Q.", "Inicia sesion en la ventana del navegador y cierra ese navegador con Cmd+Q.")
         : Lang.T("Sign in in the browser window, then close it.", "Inicia sesion en la ventana del navegador y cierrala al terminar."); } }
 
-    public static string FindBrowser() { return mac ? FindOnMac() : FindOnLinux(); }
-
-    public static string BrowserName(string exe) { return Path.GetFileNameWithoutExtension(exe); } // names its profile
-
-    static string FindOnMac()
+    // Every installed browser based on Chromium, the only ones that can be driven this way. The best known go first.
+    public static List<Browser> FindBrowsers()
     {
-        foreach (var n in new[] { "Google Chrome", "Brave Browser", "Microsoft Edge", "Vivaldi", "Opera", "Opera GX", "Chromium" })
-            foreach (var root in new[] { "/Applications", Path.Combine(home, "Applications") })
-            {
-                var exe = root + "/" + n + ".app/Contents/MacOS/" + n;
-                if (File.Exists(exe)) return exe;
-            }
-        return null;
+        var found = new List<Browser>(); var targets = new HashSet<string>();
+        foreach (var b in mac ? FindOnMac() : FindOnLinux())
+        {
+            if (!targets.Add(Target(b.Exe))) continue; // google-chrome and google-chrome-stable are the same
+            if (found.Any(x => x.Id == b.Id)) b.Id = b.Name = Browsers.ToId(Path.GetFileName(Path.GetDirectoryName(Target(b.Exe)))); // the same file name in another folder
+            if (found.All(x => x.Id != b.Id)) found.Add(b);
+        }
+        return found;
     }
 
-    static string FindOnLinux()
+    public static string BrowserName(string exe) { return Path.GetFileNameWithoutExtension(exe); }
+
+    static Browser ToBrowser(string exe) { var id = Browsers.ToId(BrowserName(exe)); return new Browser { Id = id, Name = id, Exe = exe }; }
+
+    static string Target(string exe)
     {
-        var names = new List<string> { "google-chrome-stable", "google-chrome", "brave-browser-stable", "brave-browser", "brave", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi", "opera", "opera-gx", "chromium", "chromium-browser" };
-        var preferred = DefaultBrowser(); // "google-chrome.desktop" and the like
-        if (names.Contains(preferred)) names.Insert(0, preferred);
-        var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(f => f != "" && !f.StartsWith("/snap/")).ToArray(); // a snap cannot use ~/.ytm
-        foreach (var n in names)
+        try { var t = File.ResolveLinkTarget(exe, true); return t == null ? exe : t.FullName; } catch (Exception) { return exe; }
+    }
+
+    // Every Chromium carries this file. On macOS so does any Electron app, but its framework does not have the name of the app.
+    public static bool IsChromium(string exe)
+    {
+        var folder = Path.GetDirectoryName(Target(exe));
+        return File.Exists(mac ? Path.Combine(folder, "../Frameworks", Path.GetFileName(exe) + " Framework.framework/Resources/icudtl.dat") : Path.Combine(folder, "icudtl.dat"));
+    }
+
+    static IEnumerable<Browser> FindOnMac()
+    {
+        var names = new List<string> { "Google Chrome", "Brave Browser", "Microsoft Edge", "Vivaldi", "Opera", "Opera GX", "Chromium" };
+        var folders = new[] { "/Applications", Path.Combine(home, "Applications") };
+        foreach (var f in folders)
+            try { names.AddRange(Directory.GetDirectories(f, "*.app").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n, StringComparer.Ordinal)); } catch (Exception) { } // no such folder
+        foreach (var n in names.Distinct())
             foreach (var f in folders)
             {
-                var exe = Path.Combine(f, n);
-                if (File.Exists(exe) && !IsSnapLauncher(exe)) return exe;
+                var exe = f + "/" + n + ".app/Contents/MacOS/" + n;
+                if (File.Exists(exe) && IsChromium(exe)) yield return ToBrowser(exe);
             }
-        return null;
+    }
+
+    static IEnumerable<Browser> FindOnLinux()
+    {
+        var names = new List<string> { "google-chrome-stable", "google-chrome", "brave-browser-stable", "brave-browser", "brave", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi", "opera", "opera-gx", "chromium", "chromium-browser" };
+        var known = names.ToArray();
+        var preferred = DefaultBrowser(); // "google-chrome.desktop" and the like
+        if (preferred != "") names.Insert(0, preferred);
+        names.AddRange(BrowsersInMenu());
+        var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(f => f != "" && !f.StartsWith("/snap/")).ToArray(); // a snap cannot use ~/.ytm
+        foreach (var n in names.Distinct())
+            foreach (var f in n.StartsWith("/") ? new[] { "/" } : folders)
+            {
+                var exe = Path.Combine(f, n);
+                if (!File.Exists(exe) || IsSnapLauncher(exe) || !known.Contains(n) && !IsChromium(exe)) continue; // some distributions start Chromium with a script kept elsewhere
+                var b = ToBrowser(exe); b.IsDefault = n == preferred;
+                yield return b;
+                break;
+            }
+    }
+
+    // Programs of the desktop menu that open web pages.
+    static List<string> BrowsersInMenu()
+    {
+        var found = new List<string>();
+        foreach (var folder in new[] { Path.Combine(home, ".local/share/applications"), "/usr/local/share/applications", "/usr/share/applications" })
+            try
+            {
+                foreach (var file in Directory.GetFiles(folder, "*.desktop").OrderBy(f => f, StringComparer.Ordinal))
+                {
+                    var lines = File.ReadAllLines(file);
+                    var exec = lines.FirstOrDefault(l => l.StartsWith("Exec="));
+                    if (exec != null && lines.Any(l => l.StartsWith("MimeType=") && l.Contains("x-scheme-handler/https"))) found.Add(exec.Substring(5).Trim().TrimStart('"').Split('"', ' ')[0]);
+                }
+            }
+            catch (Exception) { } // no such folder
+        return found.Where(f => f != "").ToList();
     }
 
     // Ubuntu's chromium-browser is a short script that opens the snap.

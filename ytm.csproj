@@ -14,7 +14,7 @@
     <NoWarn>$(NoWarn);SYSLIB0014;CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="src/Lang.cs;src/Provider.cs;src/Engine.cs;src/Program.cs;src/Platform.Unix.cs" />
+    <Compile Include="src/Lang.cs;src/Provider.cs;src/Browsers.cs;src/Engine.cs;src/Program.cs;src/Platform.Unix.cs" />
     <EmbeddedResource Include="src/providers/youtube-music.js" LogicalName="youtube-music.js" />
   </ItemGroup>
 </Project>

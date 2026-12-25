@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Opera and Opera GX can play the music too, on Windows, Linux and macOS
-- On Windows, Vivaldi and Chromium are found even when they are not the default browser. Edge is now the last choice, so if your default browser is not supported (Firefox, for example) and you have another one besides Edge, you may have to sign in again
+- Any installed browser based on Chromium can play the music, such as Opera, Opera GX and Vivaldi, and not only a fixed list
+- Choose the browser in **Settings → General → Browser** or with `ytm browser`. By default it is your default browser, or else the one you were already using
 - On Windows, Opera GX opens without its logo, and Opera no longer keeps the keyboard after opening the music from a terminal
 - Fixed Vivaldi staying on a blank page when the music opens
 - On Windows, Chromium no longer shares its profile with Chrome, so you may have to sign in again there
