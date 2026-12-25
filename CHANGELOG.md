@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Any installed browser based on Chromium can play the music, such as Opera, Opera GX and Vivaldi, and not only a fixed list
+- Firefox and those based on it, such as Zen, LibreWolf and Waterfox, can play the music too, without opening any window
 - Choose the browser in **Settings → General → Browser** or with `ytm browser`. By default it is your default browser, or else the one you were already using
 - On Windows, Opera GX opens without its logo, and Opera no longer keeps the keyboard after opening the music from a terminal
 - Fixed Vivaldi staying on a blank page when the music opens

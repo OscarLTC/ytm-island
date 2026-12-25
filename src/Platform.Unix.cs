@@ -58,13 +58,13 @@ static class Platform
 
     // ---------- Browser ----------
 
-    public static string NoBrowser { get { return Lang.T("A browser based on Chromium is required, such as Chrome, Edge, Brave, Vivaldi or Opera.", "Necesito un navegador basado en Chromium, como Chrome, Edge, Brave, Vivaldi u Opera.")
+    public static string NoBrowser { get { return Lang.T("A browser based on Chromium or Firefox is required, such as Chrome, Edge, Brave, Opera or Firefox.", "Necesito un navegador basado en Chromium o Firefox, como Chrome, Edge, Brave, Opera o Firefox.")
         + (mac ? "" : Lang.T(" The Snap and Flatpak versions do not work.", " Las versiones de Snap y Flatpak no sirven.")); } }
     // On macOS an app keeps running after its last window is closed.
     public static string SignInHint { get { return mac ? Lang.T("Sign in in the browser window, then quit that browser with Cmd+Q.", "Inicia sesion en la ventana del navegador y cierra ese navegador con Cmd+Q.")
         : Lang.T("Sign in in the browser window, then close it.", "Inicia sesion en la ventana del navegador y cierrala al terminar."); } }
 
-    // Every installed browser based on Chromium, the only ones that can be driven this way. The best known go first.
+    // Every installed browser based on Chromium or Firefox, the only ones that can be driven. The best known go first.
     public static List<Browser> FindBrowsers()
     {
         var found = new List<Browser>(); var targets = new HashSet<string>();
@@ -79,12 +79,16 @@ static class Platform
 
     public static string BrowserName(string exe) { return Path.GetFileNameWithoutExtension(exe); }
 
-    static Browser ToBrowser(string exe) { var id = Browsers.ToId(BrowserName(exe)); return new Browser { Id = id, Name = id, Exe = exe }; }
+    static Browser ToBrowser(string exe, string name) { var id = Browsers.ToId(name); return new Browser { Id = id, Name = id, Exe = exe, IsFirefox = IsFirefox(exe) }; }
 
     static string Target(string exe)
     {
         try { var t = File.ResolveLinkTarget(exe, true); return t == null ? exe : t.FullName; } catch (Exception) { return exe; }
     }
+
+    // Every Firefox carries this file, and other programs made with its engine do not.
+    public static bool IsFirefox(string exe) { return File.Exists(Path.Combine(Path.GetDirectoryName(Target(exe)), mac ? "../Resources/browser/omni.ja" : "browser/omni.ja")); }
+    public static readonly string[] FirefoxSignInArgs = { };
 
     // Every Chromium carries this file. On macOS so does any Electron app, but its framework does not have the name of the app.
     public static bool IsChromium(string exe)
@@ -95,21 +99,22 @@ static class Platform
 
     static IEnumerable<Browser> FindOnMac()
     {
-        var names = new List<string> { "Google Chrome", "Brave Browser", "Microsoft Edge", "Vivaldi", "Opera", "Opera GX", "Chromium" };
+        var names = new List<string> { "Google Chrome", "Brave Browser", "Microsoft Edge", "Vivaldi", "Opera", "Opera GX", "Chromium", "Firefox" };
         var folders = new[] { "/Applications", Path.Combine(home, "Applications") };
         foreach (var f in folders)
             try { names.AddRange(Directory.GetDirectories(f, "*.app").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n, StringComparer.Ordinal)); } catch (Exception) { } // no such folder
         foreach (var n in names.Distinct())
             foreach (var f in folders)
             {
-                var exe = f + "/" + n + ".app/Contents/MacOS/" + n;
-                if (File.Exists(exe) && IsChromium(exe)) yield return ToBrowser(exe);
+                var folder = f + "/" + n + ".app/Contents/MacOS/";
+                foreach (var exe in new[] { folder + n, folder + "firefox", folder + n.ToLowerInvariant() }) // the last two, for those based on Firefox
+                    if (File.Exists(exe) && (IsChromium(exe) || IsFirefox(exe))) { yield return ToBrowser(exe, n); break; }
             }
     }
 
     static IEnumerable<Browser> FindOnLinux()
     {
-        var names = new List<string> { "google-chrome-stable", "google-chrome", "brave-browser-stable", "brave-browser", "brave", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi", "opera", "opera-gx", "chromium", "chromium-browser" };
+        var names = new List<string> { "google-chrome-stable", "google-chrome", "brave-browser-stable", "brave-browser", "brave", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi", "opera", "opera-gx", "chromium", "chromium-browser", "firefox", "firefox-esr", "librewolf", "waterfox", "zen-browser" };
         var known = names.ToArray();
         var preferred = DefaultBrowser(); // "google-chrome.desktop" and the like
         if (preferred != "") names.Insert(0, preferred);
@@ -119,8 +124,9 @@ static class Platform
             foreach (var f in n.StartsWith("/") ? new[] { "/" } : folders)
             {
                 var exe = Path.Combine(f, n);
-                if (!File.Exists(exe) || IsSnapLauncher(exe) || !known.Contains(n) && !IsChromium(exe)) continue; // some distributions start Chromium with a script kept elsewhere
-                var b = ToBrowser(exe); b.IsDefault = n == preferred;
+                if (!File.Exists(exe) || IsSnapLauncher(exe) || !known.Contains(n) && !IsChromium(exe) && !IsFirefox(exe)) continue; // some distributions start them with a script kept elsewhere
+                var b = ToBrowser(exe, BrowserName(exe)); b.IsDefault = n == preferred;
+                if (Array.IndexOf(known, n) >= Array.IndexOf(known, "firefox")) b.IsFirefox = true;
                 yield return b;
                 break;
             }
@@ -193,14 +199,14 @@ static class Platform
         return Process.Start(i);
     }
 
-    // The browser leaves a link that ends in its process id while it uses the profile.
+    // The browser leaves a link that ends in its process id while it uses the profile: "host-123", or "address:+123" in Firefox.
     public static bool IsInUse(string profile)
     {
         try
         {
-            var target = new FileInfo(Path.Combine(profile, "SingletonLock")).LinkTarget;
+            var target = new FileInfo(Path.Combine(profile, "SingletonLock")).LinkTarget ?? new FileInfo(Path.Combine(profile, "lock")).LinkTarget;
             int pid;
-            if (target == null || !int.TryParse(target.Substring(target.LastIndexOf('-') + 1), out pid)) return false;
+            if (target == null || !int.TryParse(target.Substring(target.LastIndexOfAny(new[] { '-', '+' }) + 1), out pid)) return false;
             using (var p = Process.GetProcessById(pid)) return !p.HasExited;
         }
         catch { return false; } // no lock, or left over by a browser that is gone

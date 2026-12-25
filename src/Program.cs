@@ -21,7 +21,7 @@ class View
 // Calls the functions in bridge.js and reconnects if the browser went away.
 static class Music
 {
-    static Cdp cdp;
+    static Page page;
     static readonly object gate = new object();
     static string bridge;
     static int bridgeHash; // the same in every process, unlike GetHashCode
@@ -30,11 +30,11 @@ static class Music
 
     static void Connect()
     {
-        if (cdp != null && cdp.IsAlive) return;
-        if (cdp != null) cdp.Dispose();
-        cdp = null;
-        cdp = OnlyIfOpen ? BrowserHost.Connect() : BrowserHost.OpenBrowser();
-        if (cdp == null) throw new Exception(Lang.T("The music is closed.", "La musica esta cerrada."));
+        if (page != null && page.IsAlive) return;
+        if (page != null) page.Dispose();
+        page = null;
+        page = OnlyIfOpen ? BrowserHost.Connect() : BrowserHost.OpenBrowser();
+        if (page == null) throw new Exception(Lang.T("The music is closed.", "La musica esta cerrada."));
     }
 
     public static object Call(string f, params object[] args)
@@ -49,11 +49,11 @@ static class Music
             bool es = Lang.Es;
             var version = "'" + bridgeHash + (es ? "es" : "en") + "'";
             var js = "window.__ytm && __ytm.version === " + version + " ? __ytm." + f + "(" + string.Join(",", args.Select(Json.ToJson)) + ") : '__missing__'";
-            var r = cdp.Eval(js, 20000);
+            var r = page.Eval(js, 20000);
             if (!Equals(r, "__missing__")) return r;
-            cdp.Eval("window.__ytm_es = " + (es ? "true" : "false") + "; " + bridge + "; __ytm.version = " + version + "; true", 5000);
-            try { cdp.Eval("__ytm.volume(" + int.Parse(File.ReadAllText(VolumeFile)) + ")", 5000); } catch { } // no saved volume yet
-            return cdp.Eval(js, 20000);
+            page.Eval("window.__ytm_es = " + (es ? "true" : "false") + "; " + bridge + "; __ytm.version = " + version + "; true", 5000);
+            try { page.Eval("__ytm.volume(" + int.Parse(File.ReadAllText(VolumeFile)) + ")", 5000); } catch { } // no saved volume yet
+            return page.Eval(js, 20000);
         }
     }
 
@@ -72,8 +72,8 @@ static class Music
     {
         lock (gate)
         {
-            if (cdp != null) cdp.Dispose();
-            cdp = null;
+            if (page != null) page.Dispose();
+            page = null;
             BrowserHost.Login();
         }
     }
@@ -82,8 +82,8 @@ static class Music
     {
         lock (gate)
         {
-            if (cdp != null) cdp.Dispose();
-            cdp = null;
+            if (page != null) page.Dispose();
+            page = null;
             BrowserHost.UseBrowser(idOrPath);
         }
     }
@@ -92,8 +92,8 @@ static class Music
     {
         lock (gate)
         {
-            if (cdp != null) cdp.Dispose();
-            cdp = null;
+            if (page != null) page.Dispose();
+            page = null;
             BrowserHost.CloseBrowser();
         }
     }
@@ -102,8 +102,8 @@ static class Music
     {
         lock (gate)
         {
-            if (cdp != null) cdp.Dispose();
-            cdp = null;
+            if (page != null) page.Dispose();
+            page = null;
             BrowserHost.Logout();
         }
     }
@@ -193,7 +193,7 @@ static class Program
             return 0;
         }
         if (Browsers.All.Count == 0) throw new Exception(Platform.NoBrowser);
-        if (wanted != "" && !auto) Console.WriteLine(Lang.T("Not found, or not based on Chromium: ", "No existe o no esta basado en Chromium: ") + wanted + "\n");
+        if (wanted != "" && !auto) Console.WriteLine(Lang.T("Not found, or not based on Chromium or Firefox: ", "No existe o no esta basado en Chromium ni Firefox: ") + wanted + "\n");
         var current = Browsers.Current;
         foreach (var x in Browsers.All) Console.WriteLine((x.Id == current.Id ? "* " : "  ") + x.Id.PadRight(28) + x.Exe);
         if (Browsers.All.All(x => x.Id != current.Id)) Console.WriteLine("* " + current.Id.PadRight(28) + current.Exe);

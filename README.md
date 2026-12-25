@@ -58,7 +58,7 @@ The interface is in English or Spanish. It follows the language of your Windows,
 
 ## Install
 
-You need Windows 10 or 11 and a [browser based on Chromium](#browsers). Edge, which comes with Windows, is enough.
+You need Windows 10 or 11 and a [browser based on Chromium or Firefox](#browsers). Edge, which comes with Windows, is enough.
 
 1. Download [**ytm-windows.zip**](https://github.com/OscarLTC/ytm-island/releases/latest/download/ytm-windows.zip) and extract it into a folder where it can stay.
 2. Open `ytmw.exe` for the floating island, or `ytm.exe` for the terminal player.
@@ -87,7 +87,7 @@ The build script uses the C# compiler that already ships with Windows, so there 
 
 Only the terminal player is available there, not the island. It is tested on Linux with Chrome; **macOS is experimental** and has not been tried on a real Mac yet.
 
-You need a [browser based on Chromium](#browsers). On Linux, the Snap and Flatpak versions of the browser do not work.
+You need a [browser based on Chromium or Firefox](#browsers). On Linux, the Snap and Flatpak versions of the browser do not work.
 
 Choose `linux-x64`, `linux-arm64`, `macos-arm64` (Apple silicon) or `macos-x64` (Intel), and run:
 
@@ -106,15 +106,17 @@ The browser window appears for a few seconds when the music opens, and then stay
 
 ### Browsers
 
-ytm-island finds any installed browser based on Chromium.
+ytm-island finds any installed browser based on Chromium or Firefox.
 
 | | Browsers |
 | --- | --- |
-| Tested | Chrome, Edge, Opera, Opera GX, Vivaldi and Chromium |
-| Should work | Brave and other browsers based on Chromium |
-| Not supported | Firefox and those based on it, and Safari |
+| Tested | Chrome, Edge, Opera, Opera GX, Vivaldi, Chromium, Firefox, Zen, LibreWolf and Waterfox |
+| Should work | Brave and other browsers based on Chromium or Firefox |
+| Not supported | Safari |
 
 It uses your default browser if it is one of them. To choose another one, use **Settings → General → Browser** in the island, or `ytm browser`. If yours is not in the list, give its path: `ytm browser "C:\Apps\Thorium\thorium.exe"`. Each browser has its own session, so you may have to sign in again.
+
+Firefox and those based on it open no window at all, but use at least a third more memory.
 
 ### About signing in
 
@@ -164,15 +166,16 @@ These work from any window while the island is open. Change them in **Settings �
 flowchart LR
     A["Terminal player"] --> E["Engine"]
     B["Floating island"] --> E
-    E -- "DevTools, on this PC only" --> C["Your browser,<br/>hidden, own profile"]
+    E -- "DevTools or Marionette, on this PC only" --> C["Your browser,<br/>hidden, own profile"]
     C --> D["music.youtube.com"]
 ```
 
-ytm-island opens your browser in the background with a separate profile, loads YouTube Music and controls that page through the Chrome DevTools Protocol. The audio always comes from the official player, so your subscription, history and recommendations work as usual.
+ytm-island opens your browser in the background with a separate profile, loads YouTube Music and controls that page through the Chrome DevTools Protocol, or Marionette in Firefox. The audio always comes from the official player, so your subscription, history and recommendations work as usual.
 
 | File | Role |
 | --- | --- |
 | [`src/Engine.cs`](src/Engine.cs) | Finds, starts, hides and talks to the browser |
+| [`src/Firefox.cs`](src/Firefox.cs) | The same for Firefox and those based on it |
 | [`src/Browsers.cs`](src/Browsers.cs) | Remembers which browser to use |
 | [`src/Provider.cs`](src/Provider.cs) | Describes the music service |
 | [`src/providers/youtube-music.js`](src/providers/youtube-music.js) | Runs in the page: search, queue, lyrics, playback |
@@ -187,7 +190,7 @@ ytm-island opens your browser in the background with a separate profile, loads Y
 - Your session stays in the browser profile under `~\.ytm`. Treat that folder like any browser profile and do not share it.
 - Signing out deletes that browser profile from this PC. If you change your default browser, each one has its own profile and session. To end the session on Google's side too, remove the device in your Google account.
 - There is no telemetry and no server. The app only talks to YouTube and its image hosts.
-- While music is open, the browser listens on a DevTools port reachable only from your own PC. Any program already running on your PC could use it to control that profile.
+- While music is open, the browser listens on a remote control port reachable only from your own PC. Any program already running on your PC could use it to control that profile.
 
 ## Limitations
 

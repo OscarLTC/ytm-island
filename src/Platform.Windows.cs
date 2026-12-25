@@ -20,10 +20,10 @@ static class Platform
 
     // ---------- Browser ----------
 
-    public static string NoBrowser { get { return Lang.T("A browser based on Chromium is required, such as Chrome, Edge, Brave, Vivaldi or Opera.", "Necesito un navegador basado en Chromium, como Chrome, Edge, Brave, Vivaldi u Opera."); } }
+    public static string NoBrowser { get { return Lang.T("A browser based on Chromium or Firefox is required, such as Chrome, Edge, Brave, Opera or Firefox.", "Necesito un navegador basado en Chromium o Firefox, como Chrome, Edge, Brave, Opera o Firefox."); } }
     public static string SignInHint { get { return Lang.T("Sign in in the browser window, then close it.", "Inicia sesion en la ventana del navegador y cierrala al terminar."); } }
 
-    // Every browser registered in Windows that is based on Chromium, the only ones that can be driven this way.
+    // Every browser registered in Windows that is based on Chromium or Firefox, the only ones that can be driven.
     // The default one goes first and Edge last: it comes with Windows, so it is rarely the one you use.
     public static List<Browser> FindBrowsers()
     {
@@ -63,10 +63,10 @@ static class Platform
     {
         try
         {
-            if (exe == null || !File.Exists(exe) || !IsChromium(exe)) return;
+            if (exe == null || !File.Exists(exe) || !IsChromium(exe) && !IsFirefox(exe)) return;
             var id = Browsers.ToId(BrowserName(exe));
             var same = found.FirstOrDefault(b => b.Id == id);
-            if (same == null) found.Add(same = new Browser { Id = id, Name = id, Exe = exe, IsDefault = isDefault });
+            if (same == null) found.Add(same = new Browser { Id = id, Name = id, Exe = exe, IsDefault = isDefault, IsFirefox = IsFirefox(exe) });
             if (same.Name == id && !string.IsNullOrEmpty(name)) same.Name = name.EndsWith(" Stable") ? name.Substring(0, name.Length - 7) : name; // "Opera GX Stable"
         }
         catch (Exception) { } // a folder that cannot be read
@@ -82,7 +82,12 @@ static class Platform
         return Path.GetFileName(exe).ToLowerInvariant() == "launcher.exe" ? Path.Combine(Path.GetDirectoryName(exe), "opera.exe") : exe;
     }
 
-    // Every Chromium carries this file next to the program or in the folder of its version. Firefox does not.
+    // Every Firefox carries this file, and other programs made with its engine do not.
+    public static bool IsFirefox(string exe) { return File.Exists(Path.Combine(Path.GetDirectoryName(exe), @"browser\omni.ja")); }
+    // It starts a second process and would end at once, before the user has signed in.
+    public static readonly string[] FirefoxSignInArgs = { "-wait-for-browser" };
+
+    // Every Chromium carries this file next to the program or in the folder of its version.
     public static bool IsChromium(string exe)
     {
         var folder = Path.GetDirectoryName(exe);
@@ -95,6 +100,8 @@ static class Platform
         string name = Path.GetFileNameWithoutExtension(exe), folder = Path.GetDirectoryName(exe);
         if (name.ToLowerInvariant() == "opera") return Path.GetFileName(folder);
         if (exe.IndexOf(@"\Chromium\", StringComparison.OrdinalIgnoreCase) >= 0) return "chromium";
+        if (name.ToLowerInvariant() == "firefox") // "Firefox Nightly" and "Firefox Developer Edition"
+            foreach (var edition in new[] { "beta", "nightly", "developer" }) if (Path.GetFileName(folder).ToLowerInvariant().Contains(" " + edition)) return name + "-" + edition;
         var product = Path.GetFileName(Path.GetDirectoryName(folder) ?? "").ToLowerInvariant(); // "Chrome Beta" in ...\Google\Chrome Beta\Application
         foreach (var channel in new[] { "beta", "dev", "sxs", "nightly" }) if (product.EndsWith(" " + channel) || product.EndsWith("-" + channel)) return name + "-" + channel;
         return name;
