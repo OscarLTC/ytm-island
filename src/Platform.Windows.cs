@@ -68,6 +68,7 @@ static class Platform
 
     public static Process StartBrowser(string exe, List<string> args, bool visible)
     {
+        focusedBefore = GetForegroundWindow();
         // UseShellExecute keeps the browser from inheriting the console and printing logs over the interface.
         return Process.Start(new ProcessStartInfo(exe, string.Join(" ", args.Select(a => a.Contains(" ") ? "\"" + a + "\"" : a))) { UseShellExecute = true,
             WindowStyle = visible ? ProcessWindowStyle.Normal : ProcessWindowStyle.Minimized }); // minimized does not steal focus from the game
@@ -117,6 +118,8 @@ static class Platform
                 SetWindowPos(h, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);
                 ShowWindow(h, 4); // show without stealing focus
                 SetWindowPos(h, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);
+                // Opera takes the focus even for a background window: without this, the keyboard goes to a window nobody sees.
+                if (GetForegroundWindow() == h) SetForegroundWindow(focusedBefore);
                 File.WriteAllText(WindowFile, h.ToInt64().ToString());
                 anyOf = true;
             }
@@ -127,6 +130,8 @@ static class Platform
 
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, int[] r);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    static IntPtr focusedBefore; // the window in use when the browser was started
 
     static bool CenterWindow(int pid, int x, int y, int w, int tall)
     {

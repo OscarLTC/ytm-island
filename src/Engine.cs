@@ -121,7 +121,8 @@ static class BrowserHost
         // Without this Brave reopens old tabs and they pile up. The sign-in is not stored here.
         try { Directory.Delete(Path.Combine(ProfileFolder, "Default", "Sessions"), true); } catch { }
         var args = new List<string> { "--user-data-dir=" + ProfileFolder, "--no-first-run", "--no-default-browser-check", "--disable-sync",
-            "--disable-background-mode", "--hide-crash-restore-bubble" };
+            "--disable-background-mode", "--hide-crash-restore-bubble",
+            "--disable-splash-screen" }; // the logo Opera GX shows for two seconds, over everything
         args.AddRange(extra);
         return Platform.StartBrowser(Exe, args, visible);
     }
