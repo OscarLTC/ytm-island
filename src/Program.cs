@@ -21,7 +21,7 @@ class View
 // Calls the functions in bridge.js and reconnects if the browser went away.
 static class Music
 {
-    static Cdp cdp;
+    static Page page;
     static readonly object gate = new object();
     static string bridge;
     static int bridgeHash; // the same in every process, unlike GetHashCode
@@ -30,11 +30,11 @@ static class Music
 
     static void Connect()
     {
-        if (cdp != null && cdp.IsAlive) return;
-        if (cdp != null) cdp.Dispose();
-        cdp = null;
-        cdp = OnlyIfOpen ? BrowserHost.Connect() : BrowserHost.OpenBrowser();
-        if (cdp == null) throw new Exception(Lang.T("The music is closed.", "La musica esta cerrada."));
+        if (page != null && page.IsAlive) return;
+        if (page != null) page.Dispose();
+        page = null;
+        page = OnlyIfOpen ? BrowserHost.Connect() : BrowserHost.OpenBrowser();
+        if (page == null) throw new Exception(Lang.T("The music is closed.", "La musica esta cerrada."));
     }
 
     public static object Call(string f, params object[] args)
@@ -49,11 +49,11 @@ static class Music
             bool es = Lang.Es;
             var version = "'" + bridgeHash + (es ? "es" : "en") + "'";
             var js = "window.__ytm && __ytm.version === " + version + " ? __ytm." + f + "(" + string.Join(",", args.Select(Json.ToJson)) + ") : '__missing__'";
-            var r = cdp.Eval(js, 20000);
+            var r = page.Eval(js, 20000);
             if (!Equals(r, "__missing__")) return r;
-            cdp.Eval("window.__ytm_es = " + (es ? "true" : "false") + "; " + bridge + "; __ytm.version = " + version + "; true", 5000);
-            try { cdp.Eval("__ytm.volume(" + int.Parse(File.ReadAllText(VolumeFile)) + ")", 5000); } catch { } // no saved volume yet
-            return cdp.Eval(js, 20000);
+            page.Eval("window.__ytm_es = " + (es ? "true" : "false") + "; " + bridge + "; __ytm.version = " + version + "; true", 5000);
+            try { page.Eval("__ytm.volume(" + int.Parse(File.ReadAllText(VolumeFile)) + ")", 5000); } catch { } // no saved volume yet
+            return page.Eval(js, 20000);
         }
     }
 
@@ -72,9 +72,19 @@ static class Music
     {
         lock (gate)
         {
-            if (cdp != null) cdp.Dispose();
-            cdp = null;
+            if (page != null) page.Dispose();
+            page = null;
             BrowserHost.Login();
+        }
+    }
+
+    public static void UseBrowser(string idOrPath)
+    {
+        lock (gate)
+        {
+            if (page != null) page.Dispose();
+            page = null;
+            BrowserHost.UseBrowser(idOrPath);
         }
     }
 
@@ -82,8 +92,8 @@ static class Music
     {
         lock (gate)
         {
-            if (cdp != null) cdp.Dispose();
-            cdp = null;
+            if (page != null) page.Dispose();
+            page = null;
             BrowserHost.CloseBrowser();
         }
     }
@@ -92,8 +102,8 @@ static class Music
     {
         lock (gate)
         {
-            if (cdp != null) cdp.Dispose();
-            cdp = null;
+            if (page != null) page.Dispose();
+            page = null;
             BrowserHost.Logout();
         }
     }
@@ -157,17 +167,38 @@ static class Program
                     Console.WriteLine(Lang.T("Language: ", "Idioma: ") + Lang.Choice); return 0;
                 case "help": case "ayuda": case "-h": case "--help": case "/?":
                     Console.WriteLine(Lang.Es ? "ytm                      abrir la interfaz\nytm <cancion o artista>  buscar y reproducir\n" +
-                        (Platform.HasIsland ? "ytm mini                 ventana flotante para usar mientras juegas\n" : "") + "ytm login                iniciar sesion\nytm logout               cerrar sesion en esta PC\nytm pausa | siguiente | anterior | parar\nytm idioma auto | en | es\n\nDentro de la interfaz:" :
+                        (Platform.HasIsland ? "ytm mini                 ventana flotante para usar mientras juegas\n" : "") + "ytm login                iniciar sesion\nytm logout               cerrar sesion en esta PC\nytm pausa | siguiente | anterior | parar\nytm navegador            elegir el navegador que reproduce la musica\nytm idioma auto | en | es\n\nDentro de la interfaz:" :
                         "ytm                      open the interface\nytm <song or artist>     search and play\n" +
-                        (Platform.HasIsland ? "ytm mini                 floating card to use while you play games\n" : "") + "ytm login                sign in\nytm logout               sign out on this PC\nytm pause | next | previous | stop\nytm language auto | en | es\n\nInside the interface:");
+                        (Platform.HasIsland ? "ytm mini                 floating card to use while you play games\n" : "") + "ytm login                sign in\nytm logout               sign out on this PC\nytm pause | next | previous | stop\nytm browser              choose the browser that plays the music\nytm language auto | en | es\n\nInside the interface:");
                     foreach (var l in HelpLines) Console.WriteLine("  " + l);
                     return 0;
             }
             if (text.ToLowerInvariant() == "login") text = "";
+            var word = text.Split(' ')[0].ToLowerInvariant();
+            if (word == "browser" || word == "navegador") return ChooseBrowser(text.Substring(word.Length).Trim());
             RunInterface(text);
             return 0;
         }
         catch (Exception e) { Console.Error.WriteLine("ytm: " + RootMessage(e)); return 1; }
+    }
+
+    static int ChooseBrowser(string wanted)
+    {
+        bool auto = wanted.ToLowerInvariant() == "auto";
+        var b = wanted == "" ? null : auto ? Browsers.Automatic : Browsers.Find(wanted);
+        if (b != null)
+        {
+            Music.UseBrowser(auto ? "auto" : Browsers.All.Contains(b) ? b.Id : b.Exe);
+            Console.WriteLine(Lang.T("The music now opens in: ", "La musica ahora se abre en: ") + b.Id + "\n" + Lang.T("Each browser has its own session. To sign in: ytm login", "Cada navegador tiene su propia sesion. Para iniciarla: ytm login"));
+            return 0;
+        }
+        if (Browsers.All.Count == 0) throw new Exception(Platform.NoBrowser);
+        if (wanted != "" && !auto) Console.WriteLine(Lang.T("Not found, or not based on Chromium or Firefox: ", "No existe o no esta basado en Chromium ni Firefox: ") + wanted + "\n");
+        var current = Browsers.Current;
+        foreach (var x in Browsers.All) Console.WriteLine((x.Id == current.Id ? "* " : "  ") + x.Id.PadRight(28) + x.Exe);
+        if (Browsers.All.All(x => x.Id != current.Id)) Console.WriteLine("* " + current.Id.PadRight(28) + current.Exe);
+        Console.WriteLine("\nytm browser auto | " + Lang.T("<name> | <path>", "<nombre> | <ruta>"));
+        return wanted == "" ? 0 : 1;
     }
 
     static int Control(string command)

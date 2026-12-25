@@ -1,4 +1,4 @@
-// Engine: opens the browser with its own profile, hides its window and drives it over DevTools.
+// Engine: opens the browser with its own profile, hides its window and drives it over DevTools. Firefox.cs has what is different there.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -29,13 +29,21 @@ static class Json
     public static object[] AsArray(object o) { return o as object[] ?? new object[0]; }
 }
 
+// The page that plays the music, in either family of browsers.
+abstract class Page : IDisposable
+{
+    public abstract bool IsAlive { get; }
+    public abstract object Eval(string js, int timeoutMs);
+    public abstract void Dispose();
+}
+
 // Connection to a tab. Calls are synchronous, one at a time.
-class Cdp : IDisposable
+class Cdp : Page
 {
     readonly ClientWebSocket ws = new ClientWebSocket();
     readonly object gate = new object();
     int id;
-    public bool IsAlive { get { return ws.State == WebSocketState.Open; } }
+    public override bool IsAlive { get { return ws.State == WebSocketState.Open; } }
 
     public Cdp(string url)
     {
@@ -75,7 +83,7 @@ class Cdp : IDisposable
         }
     }
 
-    public object Eval(string js, int timeoutMs)
+    public override object Eval(string js, int timeoutMs)
     {
         var res = Call("Runtime.evaluate", new Dictionary<string, object> {
             { "expression", js }, { "awaitPromise", true }, { "returnByValue", true }, { "userGesture", true } }, timeoutMs);
@@ -88,15 +96,36 @@ class Cdp : IDisposable
         return Json.Get(Json.Get(res, "result"), "value");
     }
 
-    public void Dispose() { try { ws.Dispose(); } catch { } }
+    public override void Dispose() { try { ws.Dispose(); } catch { } }
 }
 
 static class BrowserHost
 {
     public static readonly string Folder = DataFolder.Location;
-    static readonly string Exe = Platform.FindBrowser();
-    public static readonly string ProfileFolder = DataPath(Folder, "profile-" + BaseName(Exe), "perfil-" + BaseName(Exe)); // one profile per browser
-    static readonly string PortFile = Path.Combine(ProfileFolder, "DevToolsActivePort");
+    static string exe;
+    static bool isFirefox;
+    public static string ProfileFolder { get; private set; } // one profile per browser
+    static string PortFile { get { return Path.Combine(ProfileFolder, "DevToolsActivePort"); } }
+
+    static BrowserHost() { ReadChoice(); }
+
+    // Another ytm window may have chosen a different browser.
+    static void ReadChoice()
+    {
+        var b = Browsers.Current; string id = b == null ? "" : b.Id;
+        exe = b == null ? null : b.Exe;
+        isFirefox = b != null && b.IsFirefox;
+        ProfileFolder = DataPath(Folder, "profile-" + id, "perfil-" + id);
+    }
+
+    // The music of the previous one is closed. Each browser has its own session.
+    public static void UseBrowser(string idOrPath)
+    {
+        ReadChoice();
+        CloseBrowser();
+        Browsers.Choose(idOrPath);
+        ReadChoice();
+    }
 
     // Path of a data file or folder. Older versions used Spanish names: rename them once, or keep the old one while it is in use.
     public static string DataPath(string folder, string name, string oldName)
@@ -112,23 +141,24 @@ static class BrowserHost
         return path;
     }
 
-    static string BaseName(string exe) { return exe == null ? "" : Platform.BrowserName(exe).ToLowerInvariant().Replace(' ', '-'); }
-
     static Process Launch(bool visible, params string[] extra)
     {
-        if (Exe == null) throw new Exception(Platform.NoBrowser);
+        if (exe == null) throw new Exception(Platform.NoBrowser);
         Directory.CreateDirectory(ProfileFolder);
+        if (isFirefox) return Platform.StartBrowser(exe, Firefox.Arguments(ProfileFolder, visible), visible);
         // Without this Brave reopens old tabs and they pile up. The sign-in is not stored here.
         try { Directory.Delete(Path.Combine(ProfileFolder, "Default", "Sessions"), true); } catch { }
         var args = new List<string> { "--user-data-dir=" + ProfileFolder, "--no-first-run", "--no-default-browser-check", "--disable-sync",
-            "--disable-background-mode", "--hide-crash-restore-bubble" };
+            "--disable-background-mode", "--hide-crash-restore-bubble",
+            "--disable-splash-screen" }; // the logo Opera GX shows for two seconds, over everything
         args.AddRange(extra);
-        return Platform.StartBrowser(Exe, args, visible);
+        return Platform.StartBrowser(exe, args, visible);
     }
 
     // Regular window, no remote control: the sign-in is only between the user and Google.
     public static void Login()
     {
+        ReadChoice();
         CloseBrowser();
         var r = Platform.SignInWindow();
         using (var p = Launch(true, "--disable-features=msImplicitSignin", "--window-position=" + r[0] + "," + r[1], "--window-size=" + r[2] + "," + r[3], "--new-window", Provider.Current.HomeUrl))
@@ -142,6 +172,7 @@ static class BrowserHost
     // It is renamed first, so it is all or nothing even if another ytm window opens the browser meanwhile.
     public static void Logout()
     {
+        ReadChoice();
         string old = ProfileFolder + ".old";
         DeleteFolder(old); // left over if an earlier attempt was cut short
         if (!Directory.Exists(ProfileFolder)) return;
@@ -180,8 +211,10 @@ static class BrowserHost
 
     // Vivaldi replaces the tab while it starts, and leaves it blank if something is already connected to it.
     // The title is empty until the final page begins to load, so wait for it unless the browser had already started.
-    public static Cdp Connect(bool started = true)
+    public static Page Connect(bool started = true)
     {
+        if (started) ReadChoice();
+        if (isFirefox) return Firefox.Connect(ProfileFolder);
         try
         {
             if (!File.Exists(PortFile)) return null;
@@ -195,11 +228,12 @@ static class BrowserHost
 
     public static bool IsOpen() { using (var c = Connect()) return c != null; }
 
-    public static Cdp OpenBrowser()
+    public static Page OpenBrowser()
     {
         var c = Connect();
         if (c != null) return c;
         CloseBrowser();
+        if (isFirefox) return OpenFirefox();
         try { File.Delete(PortFile); } catch { }
         // The page is never seen: without the GPU it takes about 90 MB less, and no more CPU.
         var args = new List<string> { "--disable-gpu", "--disable-features=msImplicitSignin,SpareRendererForSitePerProcess", "--remote-debugging-port=0",
@@ -213,10 +247,23 @@ static class BrowserHost
             if (!movedAside) movedAside = Platform.MoveAside(p.Id);
             if (!created) created = CreateHiddenWindow();
             if (c == null) c = Connect(false);
-            if (c != null && (movedAside || clock.ElapsedMilliseconds > 8000)) { WaitForPage(c); Platform.PageReady(c); return c; }
+            if (c != null && (movedAside || clock.ElapsedMilliseconds > 8000)) { WaitForPage(c); Platform.PageReady((Cdp)c); return c; }
             Thread.Sleep(40);
         }
-        throw new Exception(Lang.T("The browser did not start. If the sign-in window is still open, close it.", "El navegador no arranco. Si quedo abierta la ventana de login, cierrala."));
+        throw new Exception(DidNotStart);
+    }
+
+    static string DidNotStart { get { return Lang.T("The browser did not start. If the sign-in window is still open, close it.", "El navegador no arranco. Si quedo abierta la ventana de login, cierrala."); } }
+
+    static Page OpenFirefox()
+    {
+        Launch(false).Dispose();
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 25000; Thread.Sleep(100))
+        {
+            var page = Connect(false);
+            if (page != null) { WaitForPage(page); return page; }
+        }
+        throw new Exception(DidNotStart);
     }
 
     static bool CreateHiddenWindow()
@@ -234,7 +281,7 @@ static class BrowserHost
         catch { return false; }
     }
 
-    static void WaitForPage(Cdp c)
+    static void WaitForPage(Page c)
     {
         for (int i = 0; i < 150; i++)
         {
@@ -250,6 +297,7 @@ static class BrowserHost
 
     public static void CloseBrowser()
     {
+        if (isFirefox) { Firefox.Close(ProfileFolder); return; }
         try
         {
             if (!File.Exists(PortFile)) return;

@@ -72,7 +72,8 @@ class Mini : Form
     readonly BlockingCollection<Action> jobs = new BlockingCollection<Action>();
     readonly ConcurrentDictionary<string, CoverArt> artCache = new ConcurrentDictionary<string, CoverArt>();
     readonly NotifyIcon trayIcon = new NotifyIcon();
-    readonly ContextMenuStrip menu = new ContextMenuStrip();
+    readonly ContextMenuStrip menu = new ContextMenuStrip(), browserMenu = new ContextMenuStrip();
+    string browserName = "";
     readonly ToolStripMenuItem mPin, mTopmost, mClickThrough, mLike, mRepeat, mTimer, mTimerOff, mHide;
     Font fTitle, fBody, fPill, fSmall, fLyrics;
     readonly float dpi;
@@ -245,7 +246,8 @@ class Mini : Form
         mHide = AddOption("Hide", "Ocultar", null, ToggleVisible);
         AddOption("Close the card", "Cerrar la tarjeta", Icons.Cross, Close);
         AddOption("Stop the music", "Parar la musica", Icons.Stop, () => { try { BrowserHost.CloseBrowser(); } catch { } Close(); });
-        RoundCorners(menu); RoundCorners(mTimer.DropDown);
+        RoundCorners(menu); RoundCorners(mTimer.DropDown); RoundCorners(browserMenu);
+        browserMenu.Renderer = menu.Renderer; browserMenu.Font = menu.Font;
         // These options keep the menu open, so you can press several in a row.
         ToolStripItem picked = null;
         menu.ItemClicked += (s, e) => picked = e.ClickedItem;
@@ -575,7 +577,7 @@ class Mini : Form
         long t = uptime.ElapsedMilliseconds;
         float dt = Math.Min(0.034f, Math.Max(0.001f, (t - lastFrame) / 1000f));
         lastFrame = t;
-        if (t - lastTopmost > 1000) { lastTopmost = t; PlaceWindow(); if (topmost) SetTopmost(true); } // some games put themselves in front
+        if (t - lastTopmost > 1000) { lastTopmost = t; PlaceWindow(); if (topmost && !browserMenu.Visible) SetTopmost(true); } // some games put themselves in front
 
         if (t - gameCheckedAt > 500) { gameCheckedAt = t; CheckGame(); }
         string idNow = Json.Str(state, "id");
@@ -589,7 +591,7 @@ class Mini : Form
             else if (t - hoverStart > (inGame ? 400 : 90)) hover = true; // avoids opening when the mouse is just passing by
         }
         if (inside && winX.X == target.X && winY.X == target.Y) holdUntil = 0; // the mouse got there
-        bool hold = menu.Visible || draggingVolume || typing || dragging >= 0 || pressedRow >= 0 || t < holdUntil;
+        bool hold = menu.Visible || browserMenu.Visible || draggingVolume || typing || dragging >= 0 || pressedRow >= 0 || t < holdUntil;
         if (hover && !inside && !recent && !hold) { hover = false; hoverStart = -1; }
         if (!inside && !recent && (active >= 0 || activeRow >= 0)) { active = -1; if (!typing) activeRow = -1; dirty = true; }
 
@@ -601,6 +603,7 @@ class Mini : Form
             if (pressed && !wasPressed && !InMenu(Cursor.Position)) menu.Close();
             else UpdateMenuTexts();
         }
+        if (browserMenu.Visible && pressed && !wasPressed && !browserMenu.Bounds.Contains(Cursor.Position)) browserMenu.Close();
         wasPressed = pressed;
         if (panelNotice != null && t > panelNoticeUntil) { panelNotice = null; dirty = true; }
         if (searchAt >= 0 && t >= searchAt) { searchAt = -1; SearchFor(); }
@@ -629,7 +632,7 @@ class Mini : Form
         for (int i = 0; i < glow.Length; i++) moving |= glow[i].Advance(i == active ? 1 : 0, dt, 0.05f, 0.01f);
 
         if (moving || dirty || presence.X > 0 && IsPlaying() || loading || typing || t - volumeFlash < 1600) { dirty = false; PaintCanvas(); }
-        animating = moving || menu.Visible || t - lineChangedAt < 200 || (hoverStart >= 0 && !hover);
+        animating = moving || menu.Visible || browserMenu.Visible || t - lineChangedAt < 200 || (hoverStart >= 0 && !hover);
     }
 
     void UpdateMenuTexts()
@@ -1099,7 +1102,7 @@ class Mini : Form
         if (!Visible) ToggleVisible();
         if (clickThrough) ToggleClickThrough(); // otherwise they could not be clicked
         StopTyping();
-        showSettings = panel = true; hoveredSetting = -1; startsWithWindows = StartsWithWindows();
+        showSettings = panel = true; hoveredSetting = -1; startsWithWindows = StartsWithWindows(); ReadBrowserName();
         if (page == AccountPage) OpenAccount();
         HoldOpen();
     }
@@ -1107,7 +1110,7 @@ class Mini : Form
     static int Clamp(int i, int v) { return Math.Max(Minimum[i], Math.Min(Maximum[i], v)); }
     int SettingValue(int i) { return i == dragging ? dragValue : i == 0 ? sizePercent : i == 1 ? edgeDistance : opacity; }
 
-    // What is under the mouse: 0-2 sliders, 3 back, 4 reset, 5 lyrics, 6-8 game mode, 9 start with Windows, 10-15 spots on the mini screen, 16 rest, 30-32 pages, 40-45 themes, 50-57 accents, 60-69 shortcuts, 80-81 account.
+    // What is under the mouse: 0-2 sliders, 3 back, 4 reset, 5 lyrics, 6-8 game mode, 9 start with Windows, 10-15 spots on the mini screen, 16 rest, 17 browser, 30-32 pages, 40-45 themes, 50-57 accents, 60-69 shortcuts, 80-81 account.
     int SettingAt(Point p)
     {
         if (page != AccountPage && resetArea.Contains(p)) return 4;
@@ -1130,7 +1133,8 @@ class Mini : Form
             return -1;
         }
         for (int i = 0; i < 3; i++) if (Rectangle.Inflate(settingBars[i], E(10), E(4)).Contains(p)) return i;
-        if (R(8, 359, 420, 31).Contains(p)) return 5;
+        if (R(8, 359, 212, 31).Contains(p)) return 5;
+        if (R(232, 359, 280, 31).Contains(p)) return 17;
         if (R(8, 391, 212, 31).Contains(p)) return 9;
         if (R(232, 391, 280, 31).Contains(p)) return 16;
         for (int i = 0; i < 3; i++) { if (modeAreas[i].Contains(p)) return 6 + i; if (languageAreas[i].Contains(p)) return 20 + i; }
@@ -1161,6 +1165,7 @@ class Mini : Form
         else if (a >= 30) { page = a - 30; Redraw(); }
         else if (a >= 20) { try { Lang.Choose(Lang.Choices[a - 20]); } catch (Exception) { NotifyPanel(Lang.T("Could not save it", "No se pudo guardar")); } ApplyLanguage(); }
         else if (a == 16) { restWhenPaused = !restWhenPaused; SaveSettings(); Redraw(); }
+        else if (a == 17) OpenBrowserMenu();
         else if (a >= 10) MoveIsland(a - 10);
         else if (a >= 0) { dragging = a; DragTo(p.X); }
     }
@@ -1226,6 +1231,49 @@ class Mini : Form
         DrawSwitch(g, lyricsSwitch, Lang.T("Lyrics in the pill", "Letra en la pastilla"), lyricsInPill, hoveredSetting == 5, accent);
         DrawSwitch(g, startupSwitch, Lang.T("Start with Windows", "Iniciar con Windows"), startsWithWindows, hoveredSetting == 9, accent);
         DrawSwitch(g, restSwitch, Lang.T("Free memory when paused", "Liberar memoria en pausa"), restWhenPaused, hoveredSetting == 16, accent, 240);
+        DrawText(g, Lang.T("Browser", "Navegador"), fSmall, Foreground, R(240, 364, 90, 22), StringAlignment.Near);
+        DrawText(g, browserName, fSmall, hoveredSetting == 17 ? Foreground : Muted, R(330, 364, 174, 22), StringAlignment.Far);
+    }
+
+    // ---------- Browser ----------
+
+    void ReadBrowserName()
+    {
+        var b = Browsers.Current;
+        browserName = b == null ? Lang.T("None", "Ninguno") : b.Name;
+    }
+
+    void OpenBrowserMenu()
+    {
+        if (accountBusy != null) return; // the sign-in window is open
+        wasPressed = true;
+        browserMenu.Items.Clear();
+        var chosen = Browsers.Find(Browsers.Choice); var auto = Browsers.Automatic;
+        AddBrowser(Lang.T("Automatic", "Autom\u00e1tico") + (auto == null ? "" : " (" + auto.Name + ")"), "auto", chosen == null);
+        foreach (var b in Browsers.All) AddBrowser(b.Name, b.Id, chosen != null && chosen.Id == b.Id);
+        var size = browserMenu.GetPreferredSize(Size.Empty); var r = R(232, 359, 280, 31);
+        browserMenu.Show(PointToScreen(new Point(X0 + r.Right - size.Width, Y0 + r.Y - (AtBottom ? PanelLift : 0) - size.Height)));
+    }
+
+    void AddBrowser(string name, string id, bool chosen)
+    {
+        browserMenu.Items.Add(new ToolStripMenuItem(name.Replace("&", "&&"), null, (s, e) => { if (!chosen) UseBrowser(id); }) { ForeColor = Foreground, Padding = new Padding(0, E(3), 0, E(3)), Checked = chosen });
+    }
+
+    // Closes the music in the previous browser and, if there was any, opens it again in the new one with the same song.
+    void UseBrowser(string id)
+    {
+        var was = resting; resting = null; // no need to wake the browser just to close it
+        AccountJob(Lang.T("Changing browser...", "Cambiando de navegador..."), () =>
+        {
+            var song = was ?? (state == null ? null : Music.Call("snapshot"));
+            Music.UseBrowser(id);
+            state = null; session = -1;
+            BeginInvoke((Action)(() => { ReadBrowserName(); ResetLists(); }));
+            if (song != null) { resting = song; WakeUp(); }
+            else notice = Lang.T("Music is closed", "Musica cerrada");
+            NotifyPanel(Lang.T("Each browser has its own session", "Cada navegador tiene su propia sesi\u00f3n"));
+        });
     }
 
     void DrawChoice(Graphics g, Rectangle[] areas, string name, string[] options, int chosen, int hovered)
